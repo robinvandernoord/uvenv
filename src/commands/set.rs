@@ -4,7 +4,7 @@ use anyhow::bail;
 use owo_colors::OwoColorize;
 
 use crate::cli::{Process, SetOptions};
-use crate::config::{Config, config_path, normalize_name, parse_switch};
+use crate::config::{Config, config_path, lock_config, normalize_name, parse_switch};
 use crate::metadata::venv_path;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,6 +55,7 @@ impl Process for SetOptions {
         let (target, setting) = parse_args(self.global, &self.args)?;
 
         let path = config_path();
+        let _lock = lock_config(&path)?;
         // Fail instead of overwriting an unreadable or invalid config file.
         let mut config = Config::load_from(&path)?;
 

@@ -9,6 +9,7 @@
 
 use core::str::FromStr;
 use std::collections::BTreeSet;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail};
@@ -259,11 +260,36 @@ impl Config {
 
         let new = self.write_into(&current)?;
 
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(path, new).with_context(|| format!("Could not write {}", path.display()))
+        // Write to a temporary file and rename it into place so readers never see a partial write.
+        // Follow symlinks (e.g. from a dotfiles repo) so the file they point to is replaced, not the link.
+        let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let parent = target.parent().unwrap_or_else(|| Path::new("."));
+        std::fs::create_dir_all(parent)?;
+        let mut file = tempfile::NamedTempFile::new_in(parent)?;
+        file.write_all(new.as_bytes())?;
+        file.as_file().sync_all()?;
+        file.persist(&target)
+            .with_context(|| format!("Could not write {}", target.display()))?;
+        Ok(())
     }
+}
+
+/// Acquire an exclusive lock on the config lock file until the returned handle
+/// is dropped, preventing concurrent `uvenv set` calls from overwriting each other.
+pub fn lock_config(path: &Path) -> anyhow::Result<std::fs::File> {
+    let lock_path = path.with_extension("toml.lock");
+    if let Some(parent) = lock_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)
+        .with_context(|| format!("Could not open {}", lock_path.display()))?;
+    file.lock()
+        .with_context(|| format!("Could not lock {}", lock_path.display()))?;
+    Ok(file)
 }
 
 /// Resolved deep-upgrade policy, checking CLI flags, then `UVENV_DEEP_UPGRADE`, then `config.toml`.
