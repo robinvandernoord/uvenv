@@ -1,16 +1,14 @@
 use anyhow::bail;
 use core::fmt::Write;
-use futures::future;
 use itertools::Itertools;
 use owo_colors::OwoColorize;
 use uv_pep508::Requirement;
 use uv_python_interpreter::PythonEnvironment;
 
 use crate::commands::list::{is_uvenv_outdated, list_packages};
-use crate::commands::outdated::skip_reason;
 use crate::commands::upgrade_all::upgrade_all;
 use crate::config::{DeepUpgrade, deep_flag};
-use crate::deep::{DeepArgs, DepUpdate, changes, find_updates, installed_packages};
+use crate::deep::{DeepArgs, DeepRequest, DepUpdate, changes, check_packages, installed_packages};
 use crate::helpers::StringExt;
 use crate::metadata::LoadMetadataConfig;
 use crate::pip::is_git_install_spec;
@@ -102,8 +100,13 @@ pub async fn upgrade_package_from_requirement(
     let deep_args = if deep {
         Some(DeepArgs::prepare(
             environ,
-            &metadata.name,
-            &metadata.vec_injected(),
+            DeepRequest {
+                main_name: &metadata.name,
+                injected: &metadata.vec_injected(),
+                skip_injected,
+                // Allow downgrades only when a version is specified explicitly (e.g. `uvenv upgrade tool==1`).
+                main_floor: requirement.version().is_empty(),
+            },
         )?)
     } else {
         None
@@ -233,41 +236,34 @@ pub async fn upgrade_package(
     .await
 }
 
-async fn find_outdated(deep: &DeepUpgrade) -> Vec<String> {
-    let config = LoadMetadataConfig {
-        recheck_scripts: false,
-        updates_check: true,
-        updates_prereleases: false,
-        updates_ignore_constraints: false,
-    };
+async fn find_outdated(
+    deep: &DeepUpgrade,
+    skip_injected: bool,
+    force: bool,
+) -> Vec<String> {
+    let mut packages_info = list_packages(&LoadMetadataConfig::none(), None, None)
+        .await
+        .unwrap_or_default();
 
-    let packages_info = list_packages(&config, None, None).await.unwrap_or_default();
+    // For deep-upgraded packages, check updates with the same resolution and
+    // `--force` constraint behavior that `uvenv upgrade` uses.
+    let resolutions = check_packages(&mut packages_info, deep, false, force, skip_injected).await;
 
-    let checks = packages_info.into_iter().map(|meta| async move {
-        if should_auto_upgrade(meta.outdated, &meta.install_spec) {
-            return Some(meta.name);
-        }
-
-        // Main package is current; with deep upgrade, check other venv packages too.
-        if deep.applies_to(&meta.name) && skip_reason(&meta.install_spec, meta.editable).is_none() {
-            match find_updates(&meta, false, false).await {
-                Ok(updates) if !updates.is_empty() => return Some(meta.name),
-                Ok(_) => {},
-                Err(err) => eprintln!(
-                    "{} could not check the other packages of '{}': {err:#}",
+    packages_info
+        .into_iter()
+        .filter(|meta| match resolutions.get(&meta.name) {
+            Some(Ok(resolution)) => resolution.has_updates(),
+            Some(Err(err)) => {
+                eprintln!(
+                    "{} could not check '{}' for updates: {err:#}",
                     "Warning:".yellow(),
                     meta.name
-                ),
-            }
-        }
-
-        None
-    });
-
-    future::join_all(checks)
-        .await
-        .into_iter()
-        .flatten()
+                );
+                false
+            },
+            None => should_auto_upgrade(meta.outdated, &meta.install_spec),
+        })
+        .map(|meta| meta.name)
         .collect()
 }
 
@@ -284,7 +280,7 @@ impl Process for UpgradeOptions {
         let deep = DeepUpgrade::load(deep_flag(self.deep, self.no_deep));
 
         let package_names = if self.package_names.is_empty() {
-            let outdated = find_outdated(&deep).await;
+            let outdated = find_outdated(&deep, self.skip_injected, self.force).await;
 
             if self_outdated {
                 eprintln!(

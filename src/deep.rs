@@ -8,21 +8,30 @@
 //!   to upgrade another.
 //! - Every index-installed package gets a `name>=installed` constraint so
 //!   nothing is downgraded.
+//! - Packages that are not upgraded (git or local installs, and injected
+//!   packages under `--skip-injected`) keep their requirements as constraints
+//!   so upgrades cannot break them.
+//! - Extras whose dependencies are already installed are included in the
+//!   request (e.g. `plugin[s3]`) so their requirements are preserved.
 
 use core::fmt::Write as _;
 use core::str::FromStr;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write as _;
 
 use anyhow::Context;
+use futures::future;
 use serde::Serialize;
 use tempfile::NamedTempFile;
 use uv_distribution_types::{InstalledDistKind, Name};
 use uv_installer::SitePackages;
 use uv_pep440::Version;
+use uv_pep508::VersionOrUrl;
+use uv_pypi_types::VerbatimParsedUrl;
 use uv_python_interpreter::PythonEnvironment;
 
-use crate::config::normalize_name;
+use crate::commands::outdated::skip_reason;
+use crate::config::{DeepUpgrade, normalize_name};
 use crate::metadata::Metadata;
 use crate::uv::uv_get_output;
 
@@ -48,60 +57,188 @@ impl DepUpdate {
     }
 }
 
+/// A requirement declared by an installed package, used to build constraints.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Dep {
+    /// Normalized package name.
+    pub name: String,
+    /// Version specifiers such as `<2,>=1`; empty if unconstrained or a direct URL.
+    pub specifier: String,
+    /// Direct URL reference such as `git+https://...`; empty for a version requirement.
+    pub url: String,
+    /// Extras requested on this dependency, as in `plugin[s3]`.
+    pub extras: Vec<String>,
+}
+
+impl Dep {
+    pub fn new(
+        name: &str,
+        specifier: &str,
+    ) -> Self {
+        Self {
+            name: normalize_name(name),
+            specifier: specifier.to_owned(),
+            ..Self::default()
+        }
+    }
+
+    /// Format as a constraints-file line, or `None` if unconstrained.
+    pub fn constraint(&self) -> Option<String> {
+        if !self.url.is_empty() {
+            Some(format!("{} @ {}", self.name, self.url))
+        } else if !self.specifier.is_empty() {
+            Some(format!("{}{}", self.name, self.specifier))
+        } else {
+            None
+        }
+    }
+}
+
 /// Metadata for a package installed in a venv.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Installed {
     pub version: String,
     /// True if installed from a package index (not git, local path, or editable).
     pub from_index: bool,
+    /// Requirements that apply without any extra.
+    pub requires: Vec<Dep>,
+    /// Extra-gated requirements, keyed by extra name.
+    pub extras: BTreeMap<String, Vec<Dep>>,
+}
+
+impl Installed {
+    /// Infer which extras are installed by checking whether all of their
+    /// required packages are present. Installed extras are not recorded in venv
+    /// metadata. `own` is this package's normalized name, used to follow
+    /// self-referencing extras such as `all = ["plugin[s3]", "plugin[gcs]"]`.
+    pub fn installed_extras(
+        &self,
+        own: &str,
+        installed: &InstalledPackages,
+    ) -> Vec<String> {
+        self.extras
+            .keys()
+            .filter(|extra| self.extra_installed(own, extra, installed, &BTreeSet::new()))
+            .cloned()
+            .collect()
+    }
+
+    fn extra_installed(
+        &self,
+        own: &str,
+        extra: &str,
+        installed: &InstalledPackages,
+        seen: &BTreeSet<String>,
+    ) -> bool {
+        // Break cycles if an extra refers back to itself.
+        if seen.contains(extra) {
+            return true;
+        }
+        let Some(deps) = self.extras.get(extra) else {
+            return false;
+        };
+        let mut path = seen.clone();
+        path.insert(extra.to_owned());
+
+        !deps.is_empty()
+            && deps.iter().all(|dep| {
+                if dep.name == own {
+                    dep.extras
+                        .iter()
+                        .all(|nested| self.extra_installed(own, nested, installed, &path))
+                } else {
+                    installed.contains_key(&dep.name)
+                }
+            })
+    }
+
+    /// Requirements on other packages, including those from installed extras.
+    pub fn active_requires(
+        &self,
+        own: &str,
+        installed: &InstalledPackages,
+    ) -> Vec<&Dep> {
+        let extras = self.installed_extras(own, installed);
+        self.requires
+            .iter()
+            .chain(
+                extras
+                    .iter()
+                    .filter_map(|extra| self.extras.get(extra))
+                    .flatten(),
+            )
+            .filter(|dep| dep.name != own)
+            .collect()
+    }
 }
 
 pub type InstalledPackages = BTreeMap<String, Installed>;
 
-pub fn installed_packages(env: &PythonEnvironment) -> anyhow::Result<InstalledPackages> {
-    let site_packages = SitePackages::from_environment(env)?;
-
-    Ok(site_packages
-        .iter()
-        .map(|dist| {
-            (
-                normalize_name(dist.name().as_ref()),
-                Installed {
-                    version: dist.version().to_string(),
-                    from_index: matches!(dist.kind, InstalledDistKind::Registry(_)),
-                },
-            )
-        })
-        .collect())
+fn dep_of(requirement: &uv_pep508::Requirement<VerbatimParsedUrl>) -> Dep {
+    let mut dep = Dep::new(requirement.name.as_ref(), "");
+    match &requirement.version_or_url {
+        Some(VersionOrUrl::VersionSpecifier(specifiers)) => dep.specifier = specifiers.to_string(),
+        Some(VersionOrUrl::Url(url)) => dep.url = url.verbatim.to_string(),
+        None => {},
+    }
+    dep.extras = requirement.extras.iter().map(ToString::to_string).collect();
+    dep
 }
 
-/// Return normalized names of packages not required by any other installed package.
-///
-/// Extra-gated requirements are ignored because installed extras are not recorded;
-/// at worst this treats an extra dependency as top-level and requests it by name.
-pub fn top_level_packages(env: &PythonEnvironment) -> anyhow::Result<BTreeSet<String>> {
+pub fn installed_packages(env: &PythonEnvironment) -> anyhow::Result<InstalledPackages> {
     let site_packages = SitePackages::from_environment(env)?;
     let markers = env.interpreter().markers();
 
-    let mut required = BTreeSet::new();
+    let mut packages = InstalledPackages::new();
     for dist in site_packages.iter() {
-        // Packages with unreadable metadata fall through as top-level.
-        let Ok(metadata) = dist.read_metadata() else {
-            continue;
+        let mut package = Installed {
+            version: dist.version().to_string(),
+            from_index: matches!(dist.kind, InstalledDistKind::Registry(_)),
+            ..Installed::default()
         };
 
-        for requirement in &metadata.requires_dist {
-            if requirement.marker.evaluate(markers, &[]) {
-                required.insert(normalize_name(requirement.name.as_ref()));
+        // Keep packages with unreadable metadata, leaving their requirements empty.
+        if let Ok(metadata) = dist.read_metadata() {
+            for requirement in &metadata.requires_dist {
+                if requirement.marker.evaluate(markers, &[]) {
+                    package.requires.push(dep_of(requirement));
+                    continue;
+                }
+                for extra in &metadata.provides_extra {
+                    if requirement
+                        .marker
+                        .evaluate(markers, core::slice::from_ref(extra))
+                    {
+                        package
+                            .extras
+                            .entry(extra.to_string())
+                            .or_default()
+                            .push(dep_of(requirement));
+                    }
+                }
             }
         }
+
+        packages.insert(normalize_name(dist.name().as_ref()), package);
     }
 
-    Ok(site_packages
+    Ok(packages)
+}
+
+/// Normalized names of packages not required by any other installed package
+/// (including installed extras).
+pub fn top_level_packages(installed: &InstalledPackages) -> BTreeSet<String> {
+    let required: BTreeSet<&str> = installed
         .iter()
-        .map(|dist| normalize_name(dist.name().as_ref()))
-        .filter(|name| !required.contains(name))
-        .collect())
+        .flat_map(|(name, package)| package.active_requires(name, installed))
+        .map(|dep| dep.name.as_str())
+        .collect();
+
+    installed
+        .keys()
+        .filter(|name| !required.contains(name.as_str()))
+        .cloned()
+        .collect()
 }
 
 /// Extract the normalized package name from a requirement spec (e.g. `foo[bar]>=1` -> `foo`).
@@ -114,39 +251,96 @@ pub fn spec_name(spec: &str) -> String {
     normalize_name(&name)
 }
 
-/// Top-level index packages to request alongside the main and injected packages.
+/// Top-level index packages to request alongside the main and injected
+/// packages, with their installed extras (e.g. `plugin[s3]`).
 pub fn other_top_level(
     main_name: &str,
     injected: &[&str],
     installed: &InstalledPackages,
-    top_level: &BTreeSet<String>,
 ) -> Vec<String> {
     let main = normalize_name(main_name);
     let injected_names: BTreeSet<String> = injected.iter().map(|spec| spec_name(spec)).collect();
 
-    top_level
-        .iter()
-        .filter(|name| **name != main && !injected_names.contains(*name))
-        // Skip non-index installs (git, local paths) so they are not replaced by an index release.
-        .filter(|name| installed.get(*name).is_some_and(|package| package.from_index))
-        .cloned()
+    top_level_packages(installed)
+        .into_iter()
+        .filter(|name| *name != main && !injected_names.contains(name))
+        .filter_map(|name| {
+            // Skip non-index installs (git, local paths) so they are not replaced by an index release.
+            let package = installed.get(&name).filter(|package| package.from_index)?;
+            let extras = package.installed_extras(&name, installed);
+            Some(if extras.is_empty() {
+                name
+            } else {
+                format!("{name}[{}]", extras.join(","))
+            })
+        })
         .collect()
 }
 
-/// Build `name>=version` constraints for all index packages except the main package,
-/// which keeps its own version spec (allowing explicit downgrades).
-pub fn no_downgrade_constraints(
-    main_name: &str,
+/// Inputs for preparing a deep upgrade's requests and constraints.
+#[derive(Debug, Clone, Copy)]
+pub struct DeepRequest<'req> {
+    pub main_name: &'req str,
+    pub injected: &'req [&'req str],
+    /// Whether `--skip-injected` is set, leaving injected packages untouched.
+    pub skip_injected: bool,
+    /// Prevent downgrading the main package. Disabled when a version is given
+    /// explicitly, such as `uvenv upgrade tool==1`.
+    pub main_floor: bool,
+}
+
+/// Build a constraints file to keep installed packages compatible:
+/// - `name>=version` for each index-installed package (including the main
+///   package only when `main_floor` is true, so explicit downgrades still
+///   work). Local versions such as `2.7.0+cu128` use `==` because PEP 440
+///   forbids local labels with `>=`.
+/// - Requirements of top-level packages that are not upgraded (git or local
+///   installs, and injected packages under `--skip-injected`), including
+///   direct URL references such as `shared @ git+https://...`.
+pub fn deep_constraints(
+    request: DeepRequest<'_>,
     installed: &InstalledPackages,
 ) -> String {
-    let main = normalize_name(main_name);
+    let main = normalize_name(request.main_name);
+    let skipped: BTreeSet<String> = if request.skip_injected {
+        request
+            .injected
+            .iter()
+            .map(|spec| spec_name(spec))
+            .collect()
+    } else {
+        BTreeSet::new()
+    };
 
     let mut constraints = String::new();
     for (name, package) in installed {
-        if package.from_index && *name != main {
-            let _ = writeln!(constraints, "{name}>={}", package.version);
+        if package.from_index && (*name != main || request.main_floor) {
+            let operator = if package.version.contains('+') {
+                "=="
+            } else {
+                ">="
+            };
+            let _ = writeln!(constraints, "{name}{operator}{}", package.version);
         }
     }
+
+    for name in top_level_packages(installed) {
+        let Some(package) = installed.get(&name) else {
+            continue;
+        };
+        let stays = name != main && (!package.from_index || skipped.contains(&name));
+        if !stays {
+            continue;
+        }
+        for line in package
+            .active_requires(&name, installed)
+            .into_iter()
+            .filter_map(Dep::constraint)
+        {
+            let _ = writeln!(constraints, "{line}");
+        }
+    }
+
     constraints
 }
 
@@ -170,15 +364,13 @@ pub struct DeepArgs {
 impl DeepArgs {
     pub fn prepare(
         env: &PythonEnvironment,
-        main_name: &str,
-        injected: &[&str],
+        request: DeepRequest<'_>,
     ) -> anyhow::Result<Self> {
         let before = installed_packages(env)?;
-        let top_level = top_level_packages(env)?;
 
         Ok(Self {
-            requests: other_top_level(main_name, injected, &before, &top_level),
-            constraints: temp_file_with(&no_downgrade_constraints(main_name, &before))?,
+            requests: other_top_level(request.main_name, request.injected, &before),
+            constraints: temp_file_with(&deep_constraints(request, &before))?,
             before,
         })
     }
@@ -265,21 +457,75 @@ pub fn main_spec(
     spec
 }
 
-/// Dry-run resolution with `uv pip compile` to find non-main packages a deep upgrade would update.
+/// Dry-run deep-upgrade result for a single venv.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Resolution {
+    /// Currently installed version of the main package.
+    pub installed_version: String,
+    /// Version of the main package after upgrading; equals `installed_version` if unchanged.
+    pub available_version: String,
+    /// Other packages in the venv that would be upgraded.
+    pub dependencies: Vec<DepUpdate>,
+}
+
+impl Resolution {
+    pub fn main_outdated(&self) -> bool {
+        self.installed_version != self.available_version
+    }
+
+    pub fn has_updates(&self) -> bool {
+        self.main_outdated() || !self.dependencies.is_empty()
+    }
+}
+
+/// Return the main package's `(installed, available)` versions from a
+/// resolution, keeping `installed` unless a newer version resolved.
+pub fn main_versions(
+    main_name: &str,
+    installed: &InstalledPackages,
+    resolved: &BTreeMap<String, String>,
+) -> (String, String) {
+    let main = normalize_name(main_name);
+    let old = installed
+        .get(&main)
+        .map_or_else(String::new, |package| package.version.clone());
+
+    let newer = resolved.get(&main).filter(|new| {
+        let parsed = (Version::from_str(&old), Version::from_str(new));
+        matches!(parsed, (Ok(old_version), Ok(new_version)) if new_version > old_version)
+    });
+
+    let new = newer.cloned().unwrap_or_else(|| old.clone());
+    (old, new)
+}
+
+/// Run `uv pip compile` with the same requests and constraints as `uvenv upgrade`
+/// to see what a deep upgrade would update.
 pub async fn find_updates(
     metadata: &Metadata,
     prereleases: bool,
     ignore_constraints: bool,
-) -> anyhow::Result<Vec<DepUpdate>> {
+    skip_injected: bool,
+) -> anyhow::Result<Resolution> {
     let env = metadata
         .venv()
         .with_context(|| format!("No virtualenv for '{}'", metadata.name))?;
 
     let injected = metadata.vec_injected();
-    let deep = DeepArgs::prepare(&env, &metadata.name, &injected)?;
+    let deep = DeepArgs::prepare(
+        &env,
+        DeepRequest {
+            main_name: &metadata.name,
+            injected: &injected,
+            skip_injected,
+            main_floor: true,
+        },
+    )?;
 
     let mut requests = vec![main_spec(metadata, ignore_constraints)];
-    requests.extend(injected.iter().map(ToString::to_string));
+    if !skip_injected {
+        requests.extend(injected.iter().map(ToString::to_string));
+    }
     requests.extend(deep.requests.iter().cloned());
     let mut requirements_text = requests.join("\n");
     requirements_text.push('\n');
@@ -307,30 +553,99 @@ pub async fn find_updates(
 
     let output = uv_get_output(&args)
         .await
-        .with_context(|| format!("Could not resolve the packages of '{}'", metadata.name))?;
+        .with_context(|| format!("Could not resolve packages for '{}'", metadata.name))?;
+    let resolved = parse_resolved(&output);
 
-    Ok(newer_versions(
-        &metadata.name,
-        &deep.before,
-        &parse_resolved(&output),
-    ))
+    let (installed_version, available_version) =
+        main_versions(&metadata.name, &deep.before, &resolved);
+
+    Ok(Resolution {
+        installed_version,
+        available_version,
+        dependencies: newer_versions(&metadata.name, &deep.before, &resolved),
+    })
+}
+
+/// Check packages for updates.
+///
+/// Packages using deep upgrade are resolved with `uv pip compile` and returned
+/// in the map by name. Other packages check the package index directly and
+/// record the result in `metadata.outdated`.
+pub async fn check_packages(
+    items: &mut [Metadata],
+    deep: &DeepUpgrade,
+    prereleases: bool,
+    ignore_constraints: bool,
+    skip_injected: bool,
+) -> HashMap<String, anyhow::Result<Resolution>> {
+    let checks = items.iter_mut().map(|metadata| async move {
+        if deep.applies_to(&metadata.name)
+            && skip_reason(&metadata.install_spec, metadata.editable).is_none()
+        {
+            let resolution =
+                find_updates(metadata, prereleases, ignore_constraints, skip_injected).await;
+            Some((metadata.name.clone(), resolution))
+        } else {
+            metadata
+                .check_for_update(prereleases, ignore_constraints)
+                .await;
+            None
+        }
+    });
+
+    future::join_all(checks)
+        .await
+        .into_iter()
+        .flatten()
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn installed(items: &[(&str, &str, bool)]) -> InstalledPackages {
+    fn package(
+        version: &str,
+        from_index: bool,
+        requires: &[(&str, &str)],
+    ) -> Installed {
+        Installed {
+            version: version.to_owned(),
+            from_index,
+            requires: requires
+                .iter()
+                .map(|(name, specifier)| Dep::new(name, specifier))
+                .collect(),
+            extras: BTreeMap::new(),
+        }
+    }
+
+    const fn request<'req>(
+        main_name: &'req str,
+        injected: &'req [&'req str],
+        skip_injected: bool,
+        main_floor: bool,
+    ) -> DeepRequest<'req> {
+        DeepRequest {
+            main_name,
+            injected,
+            skip_injected,
+            main_floor,
+        }
+    }
+
+    fn installed(items: &[(&str, Installed)]) -> InstalledPackages {
+        items
+            .iter()
+            .map(|(name, package)| ((*name).to_owned(), package.clone()))
+            .collect()
+    }
+
+    fn simple(items: &[(&str, &str, bool)]) -> InstalledPackages {
         items
             .iter()
             .map(|(name, version, from_index)| {
-                (
-                    (*name).to_owned(),
-                    Installed {
-                        version: (*version).to_owned(),
-                        from_index: *from_index,
-                    },
-                )
+                ((*name).to_owned(), package(version, *from_index, &[]))
             })
             .collect()
     }
@@ -345,29 +660,122 @@ mod tests {
     #[test]
     fn only_other_index_top_level_packages_are_requested() {
         let packages = installed(&[
-            ("edwh", "1.0", true),
-            ("plotext", "5.0", true),
-            ("edwh-b2-plugin", "0.2.7", true),
-            ("local-tool", "0.1", false),
+            ("edwh", package("1.0", true, &[("b2", ">=4")])),
+            ("b2", package("4.8.0", true, &[])),
+            ("plotext", package("5.0", true, &[])),
+            ("edwh-b2-plugin", package("0.2.7", true, &[("b2", "<5")])),
+            ("local-tool", package("0.1", false, &[])),
         ]);
-        let top_level: BTreeSet<String> = ["edwh", "plotext", "edwh-b2-plugin", "local-tool"]
-            .map(String::from)
-            .into();
 
         assert_eq!(
-            other_top_level("edwh", &["Plotext>=5"], &packages, &top_level),
+            top_level_packages(&packages),
+            BTreeSet::from(["edwh", "edwh-b2-plugin", "local-tool", "plotext"].map(String::from))
+        );
+        assert_eq!(
+            other_top_level("edwh", &["Plotext>=5"], &packages),
             ["edwh-b2-plugin"]
         );
     }
 
     #[test]
+    fn installed_extras_are_requested_and_their_dependencies_are_not_top_level() {
+        let mut plugin = package("1.0", true, &[]);
+        plugin
+            .extras
+            .insert("s3".into(), vec![Dep::new("shared", "<2")]);
+        plugin
+            .extras
+            .insert("gcs".into(), vec![Dep::new("gcs-lib", "")]);
+        let packages = installed(&[("plugin", plugin), ("shared", package("1.5", true, &[]))]);
+
+        assert_eq!(
+            top_level_packages(&packages),
+            BTreeSet::from(["plugin".to_owned()])
+        );
+        assert_eq!(other_top_level("edwh", &[], &packages), ["plugin[s3]"]);
+    }
+
+    #[test]
     fn constraints_prevent_downgrades_except_for_the_main_package() {
-        let packages = installed(&[
+        let packages = simple(&[
             ("b2", "4.8.0", true),
             ("edwh", "1.0", true),
             ("local-tool", "0.1", false),
+            ("torch", "2.7.0+cu128", true),
         ]);
-        assert_eq!(no_downgrade_constraints("edwh", &packages), "b2>=4.8.0\n");
+        assert_eq!(
+            deep_constraints(request("edwh", &[], false, false), &packages),
+            "b2>=4.8.0\ntorch==2.7.0+cu128\n"
+        );
+        assert_eq!(
+            deep_constraints(request("edwh", &[], false, true), &packages),
+            "b2>=4.8.0\nedwh>=1.0\ntorch==2.7.0+cu128\n"
+        );
+    }
+
+    #[test]
+    fn packages_that_stay_keep_their_requirements() {
+        let packages = installed(&[
+            ("edwh", package("1.0", true, &[])),
+            ("git-plugin", package("0.1", false, &[("shared", "<2")])),
+            ("injected", package("3.0", true, &[("other", "<3,>=1")])),
+            ("shared", package("1.5", true, &[])),
+            ("other", package("1.0", true, &[])),
+        ]);
+
+        let constraints = deep_constraints(request("edwh", &["injected"], false, true), &packages);
+        assert!(constraints.contains("shared<2\n"));
+        assert!(!constraints.contains("other<3"));
+
+        let skipped = deep_constraints(request("edwh", &["injected"], true, true), &packages);
+        assert!(skipped.contains("other<3,>=1\n"));
+    }
+
+    #[test]
+    fn direct_references_of_packages_that_stay_are_kept() {
+        let mut git_plugin = package("0.1", false, &[]);
+        git_plugin.requires.push(Dep {
+            url: "git+https://example.com/shared@abc".into(),
+            ..Dep::new("shared", "")
+        });
+        let packages = installed(&[
+            ("git-plugin", git_plugin),
+            ("shared", package("1.5", false, &[])),
+        ]);
+        assert!(
+            deep_constraints(request("edwh", &[], false, true), &packages)
+                .contains("shared @ git+https://example.com/shared@abc\n")
+        );
+    }
+
+    #[test]
+    fn extras_that_refer_to_the_package_itself() {
+        let mut plugin = package("1.0", true, &[]);
+        plugin.extras.insert(
+            "all".into(),
+            vec![Dep {
+                extras: vec!["s3".into()],
+                ..Dep::new("plugin", "")
+            }],
+        );
+        plugin
+            .extras
+            .insert("s3".into(), vec![Dep::new("boto", "<2")]);
+
+        // Without boto, neither s3 nor all is installed, and plugin stays top-level.
+        let without = installed(&[("plugin", plugin.clone())]);
+        assert_eq!(
+            top_level_packages(&without),
+            BTreeSet::from(["plugin".to_owned()])
+        );
+        assert_eq!(other_top_level("edwh", &[], &without), ["plugin"]);
+
+        let with = installed(&[("plugin", plugin), ("boto", package("1.5", true, &[]))]);
+        assert_eq!(
+            top_level_packages(&with),
+            BTreeSet::from(["plugin".to_owned()])
+        );
+        assert_eq!(other_top_level("edwh", &[], &with), ["plugin[all,s3]"]);
     }
 
     #[test]
@@ -377,7 +785,7 @@ mod tests {
         assert_eq!(resolved.get("new-dep").map(String::as_str), Some("1.0"));
         assert!(!resolved.contains_key("tool"));
 
-        let packages = installed(&[
+        let packages = simple(&[
             ("edwh", "1.0", true),
             ("b2", "4.8.0", true),
             ("edwh-b2-plugin", "0.2.7", true),
@@ -390,12 +798,22 @@ mod tests {
                 available_version: "0.2.8".into(),
             }]
         );
+        assert_eq!(
+            main_versions("edwh", &packages, &resolved),
+            ("1.0".to_owned(), "1.1".to_owned())
+        );
+        // Even if a newer version exists on the index, resolving to 1.0 means no update.
+        let kept = parse_resolved("edwh==1.0\n");
+        assert_eq!(
+            main_versions("edwh", &packages, &kept),
+            ("1.0".to_owned(), "1.0".to_owned())
+        );
     }
 
     #[test]
     fn changes_leave_out_the_main_package() {
-        let before = installed(&[("edwh", "1.0", true), ("b2", "4.8.0", true)]);
-        let after = installed(&[
+        let before = simple(&[("edwh", "1.0", true), ("b2", "4.8.0", true)]);
+        let after = simple(&[
             ("edwh", "1.1", true),
             ("b2", "4.9.0", true),
             ("new-dep", "1.0", true),

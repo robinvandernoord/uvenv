@@ -1,17 +1,15 @@
-use futures::future;
 use owo_colors::OwoColorize;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
 use crate::cli::{CheckOptions, Process};
 use crate::commands::ensurepath::{SNAP_ENSUREPATH, check_in_path};
 use crate::commands::list::list_packages;
-use crate::commands::outdated::skip_reason;
 use crate::config::{DeepUpgrade, deep_flag};
-use crate::deep::find_updates;
+use crate::deep::{Resolution, check_packages};
 use crate::helpers::PathAsStr;
-use crate::metadata::{LoadMetadataConfig, Metadata, get_bin_dir};
+use crate::metadata::{LoadMetadataConfig, get_bin_dir};
 use crate::shell::SupportedShell;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
@@ -23,6 +21,9 @@ struct Issues<'metadata> {
     broken: BTreeMap<&'metadata str, Vec<String>>,
     #[serde(borrow)]
     scripts: BTreeMap<&'metadata str, Vec<String>>,
+    /// Packages that could not be checked for updates, with the reason.
+    #[serde(borrow, default, skip_serializing_if = "BTreeMap::is_empty")]
+    failed: BTreeMap<&'metadata str, String>,
 }
 
 impl Issues<'_> {
@@ -32,6 +33,7 @@ impl Issues<'_> {
             outdated: Vec::new(),
             broken: BTreeMap::new(),
             scripts: BTreeMap::new(),
+            failed: BTreeMap::new(),
         }
     }
 
@@ -68,10 +70,16 @@ impl Issues<'_> {
             .fold(0, |acc, vec| acc + vec.len() as i32)
     }
 
+    #[expect(clippy::as_conversions, reason = "The number won't be that big")]
+    pub fn count_failed(&self) -> i32 {
+        self.failed.len() as i32
+    }
+
     pub fn count(&self) -> i32 {
         let mut count = 0;
 
         count += self.count_outdated();
+        count += self.count_failed();
         count += self.count_scripts();
 
         if !self.path_correct {
@@ -84,7 +92,7 @@ impl Issues<'_> {
     pub fn print_json(&self) -> anyhow::Result<i32> {
         let json = serde_json::to_string_pretty(self)?;
 
-        eprintln!("{json}");
+        println!("{json}");
 
         Ok(self.count())
     }
@@ -110,6 +118,14 @@ impl Issues<'_> {
                 "{}",
                 "💡 Tip: you can use `uvenv ensurepath` to fix this.".blue()
             );
+        }
+
+        // Display packages that could not be checked
+        if !self.failed.is_empty() {
+            println!("{}", "\n⚠️ Could not check for updates:".bold().yellow());
+            for (name, error) in &self.failed {
+                println!("  - {}: {}", name.red(), error);
+            }
         }
 
         // Display outdated issues
@@ -155,37 +171,12 @@ impl Issues<'_> {
     }
 }
 
-/// Return whether deep upgrade finds updates for other packages in this venv.
-async fn has_dependency_updates(
-    metadata: &Metadata,
-    deep: &DeepUpgrade,
-    prereleases: bool,
-    ignore_constraints: bool,
-) -> bool {
-    if !deep.applies_to(&metadata.name)
-        || skip_reason(&metadata.install_spec, metadata.editable).is_some()
-    {
-        return false;
-    }
-
-    match find_updates(metadata, prereleases, ignore_constraints).await {
-        Ok(updates) => !updates.is_empty(),
-        Err(err) => {
-            eprintln!(
-                "{} could not check the other packages of '{}': {err:#}",
-                "Warning:".yellow(),
-                metadata.name
-            );
-            false
-        },
-    }
-}
-
 impl CheckOptions {
     const fn to_metadataconfig(&self) -> LoadMetadataConfig {
         LoadMetadataConfig {
             recheck_scripts: !self.skip_scripts,
-            updates_check: !self.skip_updates,
+            // Checked below so deep-upgraded packages can be resolved instead.
+            updates_check: false,
             updates_prereleases: self.show_prereleases,
             updates_ignore_constraints: self.ignore_constraints,
         }
@@ -196,32 +187,20 @@ impl Process for CheckOptions {
     async fn process(self) -> anyhow::Result<i32> {
         let config = self.to_metadataconfig();
 
-        let items = list_packages(&config, Some(&self.venv_names), None).await?;
-        // With deep upgrade, also check other packages in each current venv:
-        let with_dependency_updates: HashSet<String> = if self.skip_updates {
-            HashSet::new()
+        let mut items = list_packages(&config, Some(&self.venv_names), None).await?;
+        // Check updates, resolving the full venv for packages with deep upgrade enabled.
+        let resolutions: HashMap<String, anyhow::Result<Resolution>> = if self.skip_updates {
+            HashMap::new()
         } else {
             let deep = DeepUpgrade::load(deep_flag(self.deep, self.no_deep));
-            let deep_ref = &deep;
-            let checks =
-                items
-                    .iter()
-                    .filter(|metadata| !metadata.outdated)
-                    .map(|metadata| async move {
-                        has_dependency_updates(
-                            metadata,
-                            deep_ref,
-                            self.show_prereleases,
-                            self.ignore_constraints,
-                        )
-                        .await
-                        .then(|| metadata.name.clone())
-                    });
-            future::join_all(checks)
-                .await
-                .into_iter()
-                .flatten()
-                .collect()
+            check_packages(
+                &mut items,
+                &deep,
+                self.show_prereleases,
+                self.ignore_constraints,
+                false,
+            )
+            .await
         };
 
         // collect issues:
@@ -236,10 +215,18 @@ impl Process for CheckOptions {
                 issues.scripts.insert(&metadata.name, invalid_scripts);
             }
 
-            if !self.skip_updates
-                && (metadata.outdated || with_dependency_updates.contains(&metadata.name))
-            {
-                issues.outdated.push(&metadata.name);
+            if !self.skip_updates {
+                let outdated = match resolutions.get(&metadata.name) {
+                    Some(Ok(resolution)) => resolution.has_updates(),
+                    Some(Err(err)) => {
+                        issues.failed.insert(&metadata.name, format!("{err:#}"));
+                        false
+                    },
+                    None => metadata.outdated,
+                };
+                if outdated {
+                    issues.outdated.push(&metadata.name);
+                }
             }
 
             if !self.skip_broken {
