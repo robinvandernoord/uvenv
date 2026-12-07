@@ -2,6 +2,11 @@
 
 <!--next-version-placeholder-->
 
+## v3.14.1 (2026-12-07)
+
+### Fix
+* **errors:** improve command failure reporting
+
 ## v3.14.0 (2026-12-07)
 
 ### Feature
