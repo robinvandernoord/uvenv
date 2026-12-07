@@ -1,6 +1,7 @@
 use crate::cli::{Process, UpgradeAllOptions};
 use crate::commands::list::list_packages;
 use crate::commands::upgrade::upgrade_package;
+use crate::config::{DeepUpgrade, deep_flag};
 use crate::metadata::LoadMetadataConfig;
 use anyhow::{Context, anyhow};
 
@@ -9,12 +10,13 @@ pub async fn upgrade_all(
     no_cache: bool,
     skip_injected: bool,
     venv_names: &[String],
+    deep: &DeepUpgrade,
 ) -> anyhow::Result<()> {
     let mut all_ok = true;
     let mut err_result = Err(anyhow!("-> Failed upgrade-all."));
 
     for meta in list_packages(&LoadMetadataConfig::none(), Some(venv_names), None).await? {
-        match upgrade_package(&meta.name, force, no_cache, skip_injected).await {
+        match upgrade_package(&meta.name, force, no_cache, skip_injected, deep).await {
             Ok(msg) => {
                 println!("{msg}");
             },
@@ -40,6 +42,7 @@ impl Process for UpgradeAllOptions {
             self.no_cache,
             self.skip_injected,
             &self.venv_names,
+            &DeepUpgrade::load(deep_flag(self.deep, self.no_deep)),
         )
         .await
         .map(|()| 0)

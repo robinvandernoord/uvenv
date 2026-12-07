@@ -1,12 +1,16 @@
 use anyhow::bail;
 use core::fmt::Write;
+use futures::future;
 use itertools::Itertools;
 use owo_colors::OwoColorize;
 use uv_pep508::Requirement;
 use uv_python_interpreter::PythonEnvironment;
 
 use crate::commands::list::{is_uvenv_outdated, list_packages};
+use crate::commands::outdated::skip_reason;
 use crate::commands::upgrade_all::upgrade_all;
+use crate::config::{DeepUpgrade, deep_flag};
+use crate::deep::{DeepArgs, DepUpdate, changes, find_updates, installed_packages};
 use crate::helpers::StringExt;
 use crate::metadata::LoadMetadataConfig;
 use crate::pip::is_git_install_spec;
@@ -90,8 +94,21 @@ pub async fn upgrade_package_from_requirement(
     force: bool,
     no_cache: bool,
     skip_injected: bool,
+    deep: bool,
 ) -> anyhow::Result<String> {
     let old_version = metadata.installed_version.clone();
+
+    // For deep upgrades, also request other top-level venv packages without downgrading.
+    let deep_args = if deep {
+        Some(DeepArgs::prepare(
+            environ,
+            &metadata.name,
+            &metadata.vec_injected(),
+        )?)
+    } else {
+        None
+    };
+    let constraints_path = deep_args.as_ref().map(DeepArgs::constraints_path);
 
     let mut args = vec!["pip", "install", "--upgrade"];
 
@@ -142,6 +159,11 @@ pub async fn upgrade_package_from_requirement(
         args.extend(metadata.vec_injected());
     }
 
+    if let (Some(deep_requested), Some(constraints)) = (&deep_args, &constraints_path) {
+        args.extend(deep_requested.requests.iter().map(String::as_str));
+        args.extend(["--constraint", constraints.as_str()]);
+    }
+
     let promise = uv(&args);
 
     show_loading_indicator(
@@ -153,7 +175,31 @@ pub async fn upgrade_package_from_requirement(
 
     let new_version = update_metadata(metadata, requirement, environ, version).await?;
 
-    Ok(build_msg(&old_version, &new_version, metadata))
+    let mut msg = build_msg(&old_version, &new_version, metadata);
+
+    if let Some(deep_requested) = &deep_args {
+        let after = installed_packages(environ)?;
+        let changed = changes(&metadata.name, &deep_requested.before, &after);
+        msg.push_str(&build_deep_msg(&changed));
+    }
+
+    Ok(msg)
+}
+
+/// Format non-main package changes from a deep upgrade for `build_msg`.
+fn build_deep_msg(changed: &[DepUpdate]) -> String {
+    if changed.is_empty() {
+        return format!(
+            "\n   {}",
+            "Other packages in this environment are up to date.".dimmed()
+        );
+    }
+
+    let mut msg = format!("\n   Also updated {} package(s):", changed.len());
+    for change in changed {
+        let _ = write!(msg, "\n   - {}", change.describe().cyan());
+    }
+    msg
 }
 
 pub async fn upgrade_package(
@@ -161,6 +207,7 @@ pub async fn upgrade_package(
     force: bool,
     no_cache: bool,
     skip_injected: bool,
+    deep: &DeepUpgrade,
 ) -> anyhow::Result<String> {
     // No virtualenv for '{package_name}', stopping. Use 'uvenv install' instead.
     let (requirement, environ) = setup_environ_from_requirement(install_spec).await?;
@@ -172,6 +219,7 @@ pub async fn upgrade_package(
     };
 
     let mut metadata = Metadata::for_requirement(&requirement, &config).await;
+    let is_deep = deep.applies_to(&metadata.name);
 
     upgrade_package_from_requirement(
         &requirement,
@@ -180,11 +228,12 @@ pub async fn upgrade_package(
         force,
         no_cache,
         skip_injected,
+        is_deep,
     )
     .await
 }
 
-async fn find_outdated() -> Vec<String> {
+async fn find_outdated(deep: &DeepUpgrade) -> Vec<String> {
     let config = LoadMetadataConfig {
         recheck_scripts: false,
         updates_check: true,
@@ -194,11 +243,31 @@ async fn find_outdated() -> Vec<String> {
 
     let packages_info = list_packages(&config, None, None).await.unwrap_or_default();
 
-    packages_info
+    let checks = packages_info.into_iter().map(|meta| async move {
+        if should_auto_upgrade(meta.outdated, &meta.install_spec) {
+            return Some(meta.name);
+        }
+
+        // Main package is current; with deep upgrade, check other venv packages too.
+        if deep.applies_to(&meta.name) && skip_reason(&meta.install_spec, meta.editable).is_none() {
+            match find_updates(&meta, false, false).await {
+                Ok(updates) if !updates.is_empty() => return Some(meta.name),
+                Ok(_) => {},
+                Err(err) => eprintln!(
+                    "{} could not check the other packages of '{}': {err:#}",
+                    "Warning:".yellow(),
+                    meta.name
+                ),
+            }
+        }
+
+        None
+    });
+
+    future::join_all(checks)
+        .await
         .into_iter()
-        .filter_map(|meta| {
-            should_auto_upgrade(meta.outdated, &meta.install_spec).then_some(meta.name)
-        })
+        .flatten()
         .collect()
 }
 
@@ -212,9 +281,10 @@ fn should_auto_upgrade(
 impl Process for UpgradeOptions {
     async fn process(self) -> anyhow::Result<i32> {
         let self_outdated = is_uvenv_outdated(true).await;
+        let deep = DeepUpgrade::load(deep_flag(self.deep, self.no_deep));
 
         let package_names = if self.package_names.is_empty() {
-            let outdated = find_outdated().await;
+            let outdated = find_outdated(&deep).await;
 
             if self_outdated {
                 eprintln!(
@@ -238,6 +308,7 @@ impl Process for UpgradeOptions {
             self.no_cache,
             self.skip_injected,
             &package_names,
+            &deep,
         )
         .await
         .map(|()| 0)

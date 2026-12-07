@@ -1,13 +1,17 @@
+use futures::future;
 use owo_colors::OwoColorize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
 use crate::cli::{CheckOptions, Process};
 use crate::commands::ensurepath::{SNAP_ENSUREPATH, check_in_path};
 use crate::commands::list::list_packages;
+use crate::commands::outdated::skip_reason;
+use crate::config::{DeepUpgrade, deep_flag};
+use crate::deep::find_updates;
 use crate::helpers::PathAsStr;
-use crate::metadata::{LoadMetadataConfig, get_bin_dir};
+use crate::metadata::{LoadMetadataConfig, Metadata, get_bin_dir};
 use crate::shell::SupportedShell;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
@@ -151,6 +155,32 @@ impl Issues<'_> {
     }
 }
 
+/// Return whether deep upgrade finds updates for other packages in this venv.
+async fn has_dependency_updates(
+    metadata: &Metadata,
+    deep: &DeepUpgrade,
+    prereleases: bool,
+    ignore_constraints: bool,
+) -> bool {
+    if !deep.applies_to(&metadata.name)
+        || skip_reason(&metadata.install_spec, metadata.editable).is_some()
+    {
+        return false;
+    }
+
+    match find_updates(metadata, prereleases, ignore_constraints).await {
+        Ok(updates) => !updates.is_empty(),
+        Err(err) => {
+            eprintln!(
+                "{} could not check the other packages of '{}': {err:#}",
+                "Warning:".yellow(),
+                metadata.name
+            );
+            false
+        },
+    }
+}
+
 impl CheckOptions {
     const fn to_metadataconfig(&self) -> LoadMetadataConfig {
         LoadMetadataConfig {
@@ -167,6 +197,32 @@ impl Process for CheckOptions {
         let config = self.to_metadataconfig();
 
         let items = list_packages(&config, Some(&self.venv_names), None).await?;
+        // With deep upgrade, also check other packages in each current venv:
+        let with_dependency_updates: HashSet<String> = if self.skip_updates {
+            HashSet::new()
+        } else {
+            let deep = DeepUpgrade::load(deep_flag(self.deep, self.no_deep));
+            let deep_ref = &deep;
+            let checks =
+                items
+                    .iter()
+                    .filter(|metadata| !metadata.outdated)
+                    .map(|metadata| async move {
+                        has_dependency_updates(
+                            metadata,
+                            deep_ref,
+                            self.show_prereleases,
+                            self.ignore_constraints,
+                        )
+                        .await
+                        .then(|| metadata.name.clone())
+                    });
+            future::join_all(checks)
+                .await
+                .into_iter()
+                .flatten()
+                .collect()
+        };
 
         // collect issues:
 
@@ -180,7 +236,9 @@ impl Process for CheckOptions {
                 issues.scripts.insert(&metadata.name, invalid_scripts);
             }
 
-            if !self.skip_updates && metadata.outdated {
+            if !self.skip_updates
+                && (metadata.outdated || with_dependency_updates.contains(&metadata.name))
+            {
                 issues.outdated.push(&metadata.name);
             }
 

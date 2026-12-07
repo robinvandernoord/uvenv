@@ -1,4 +1,4 @@
-use crate::cmd::{find_sibling, run, run_print_output};
+use crate::cmd::{find_sibling, run, run_get_output, run_print_output};
 use anyhow::{Context, anyhow, bail};
 use core::fmt::Write;
 use directories::ProjectDirs;
@@ -74,6 +74,17 @@ pub async fn uv<S: AsRef<OsStr>>(args: &[S]) -> anyhow::Result<bool> {
 
     run(&script, args, Some(err_prefix)).await
     // _pd is dropped, original cwd is restored
+}
+
+/// Like `uv`, but returns what `uv` wrote to stdout.
+pub async fn uv_get_output<S: AsRef<OsStr>>(args: &[S]) -> anyhow::Result<String> {
+    let script = get_uv_binary().await;
+    apply_uv_env_settings();
+
+    // see `uv`: don't let a local pyproject.toml influence the command.
+    let _pd = Pushd::new(get_work_dir());
+
+    run_get_output(&script, args).await
 }
 
 pub async fn uv_with_output<S: AsRef<OsStr>>(args: &[S]) -> anyhow::Result<i32> {

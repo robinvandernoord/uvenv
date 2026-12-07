@@ -159,6 +159,17 @@ pub struct UpgradeOptions {
     pub skip_injected: bool,
     #[clap(long, help = "Run without `uv` cache")]
     pub no_cache: bool,
+    #[clap(
+        long,
+        conflicts_with = "no_deep",
+        help = "Also upgrade other packages in the venv, e.g. plugins (overrides config.toml and UVENV_DEEP_UPGRADE)"
+    )]
+    pub deep: bool,
+    #[clap(
+        long,
+        help = "Only upgrade the package and its injected packages (overrides config.toml and UVENV_DEEP_UPGRADE)"
+    )]
+    pub no_deep: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Parser)]
@@ -229,6 +240,17 @@ pub struct UpgradeAllOptions {
     pub skip_injected: bool,
     #[clap(long, help = "Run without `uv` cache")]
     pub no_cache: bool,
+    #[clap(
+        long,
+        conflicts_with = "no_deep",
+        help = "Also upgrade other packages in the venv, e.g. plugins (overrides config.toml and UVENV_DEEP_UPGRADE)"
+    )]
+    pub deep: bool,
+    #[clap(
+        long,
+        help = "Only upgrade the package and its injected packages (overrides config.toml and UVENV_DEEP_UPGRADE)"
+    )]
+    pub no_deep: bool,
 
     pub venv_names: Vec<String>,
 }
@@ -467,6 +489,17 @@ pub struct CheckOptions {
     pub show_prereleases: bool,
     #[clap(long, help="Ignore version constraints when checking updates", conflicts_with_all = ["skip_updates"])]
     pub ignore_constraints: bool,
+    #[clap(
+        long,
+        conflicts_with_all = ["no_deep", "skip_updates"],
+        help = "Also check other packages in each venv, e.g. plugins (overrides config.toml and UVENV_DEEP_UPGRADE)"
+    )]
+    pub deep: bool,
+    #[clap(
+        long,
+        help = "Only check the main packages (overrides config.toml and UVENV_DEEP_UPGRADE)"
+    )]
+    pub no_deep: bool,
 
     #[clap(long, short, help = "Output as JSON")]
     pub json: bool,
@@ -480,6 +513,17 @@ pub struct OutdatedOptions {
     pub show_prereleases: bool,
     #[clap(long, help = "Ignore version constraints when checking updates")]
     pub ignore_constraints: bool,
+    #[clap(
+        long,
+        conflicts_with = "no_deep",
+        help = "Also check other packages in each venv, e.g. plugins (overrides config.toml and UVENV_DEEP_UPGRADE)"
+    )]
+    pub deep: bool,
+    #[clap(
+        long,
+        help = "Only check the main packages (overrides config.toml and UVENV_DEEP_UPGRADE)"
+    )]
+    pub no_deep: bool,
 
     #[clap(
         long,
@@ -489,6 +533,19 @@ pub struct OutdatedOptions {
     pub json: bool,
 
     pub venv_names: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Parser)]
+#[clap(
+    override_usage = "uvenv set <PACKAGE> <KEY> <VALUE>\n       uvenv set --global <KEY> <VALUE>",
+    after_help = "Keys:\n  deep-upgrade  on|off  Also upgrade other packages in the venv (e.g. plugins) without downgrading anything.\n\nSaved to ~/.local/uvenv/config.toml (can be edited by hand).\nSet UVENV_DEEP_UPGRADE=on|off to override deep-upgrade for all packages."
+)]
+pub struct SetOptions {
+    #[clap(long, help = "Set the default for all packages")]
+    pub global: bool,
+
+    #[clap(num_args = 2..=3, required = true, value_names = ["PACKAGE", "KEY", "VALUE"])]
+    pub args: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Parser)]
@@ -554,6 +611,8 @@ pub enum Commands {
         about = "Update ~/.bashrc (or ~/.zshrc) with a PATH that includes the local bin directory that uvenv uses."
     )]
     Ensurepath(EnsurepathOptions),
+    #[clap(about = "Configure uvenv settings per package or globally (--global).")]
+    Set(SetOptions),
     #[clap(about = "Use --install to install the autocomplete script (bash).")]
     Completions(CompletionsOptions),
     #[clap(subcommand, about = "Manage uvenv itself.")]
@@ -598,6 +657,7 @@ impl Process for Commands {
             Self::Self_(opts) => opts.boxed_process(),
             Self::Check(opts) => opts.boxed_process(),
             Self::Outdated(opts) => opts.boxed_process(),
+            Self::Set(opts) => opts.boxed_process(),
         }
         .await
     }
