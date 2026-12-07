@@ -2,6 +2,11 @@
 
 <!--next-version-placeholder-->
 
+## v3.14.0 (2026-12-07)
+
+### Feature
+* **deep-upgrade:** support configurable deep package upgrades (#147)
+
 ## v3.13.1 (2026-11-18)
 
 ### Fix
