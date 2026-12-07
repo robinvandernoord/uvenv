@@ -1,4 +1,5 @@
-use anyhow::{Context, bail};
+use crate::helpers::WentWrong;
+use anyhow::bail;
 use owo_colors::OwoColorize;
 use std::path::{Path, PathBuf};
 use uv_pep508::Requirement;
@@ -9,7 +10,7 @@ use crate::cli::{Process, RunOptions};
 use crate::commands::install::uv_install_package;
 use crate::commands::runpython::process_subprocess;
 use crate::helpers::{PathAsStr, PathToString};
-use crate::pip::parse_requirement;
+use crate::pip::{parse_requirement, sanitize_git_install_spec};
 use crate::symlinks::find_symlinks;
 use crate::uv::uv_get_installed_version;
 use crate::venv::{activate_venv, create_venv};
@@ -149,11 +150,9 @@ impl Process for RunOptions {
             &self.args,
         )
         .await
-        .with_context(|| {
-            format!(
-                "Something went wrong while trying to run '{}';",
-                self.package_name
-            )
-        })
+        .went_wrong(format_args!(
+            "run '{}'",
+            sanitize_git_install_spec(&self.package_name)
+        ))
     }
 }

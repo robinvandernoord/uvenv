@@ -35,18 +35,14 @@ struct PipMetadataReport {
 }
 
 pub async fn pip(args: &[&str]) -> anyhow::Result<bool> {
-    // unwrap_or_default doesn't work on &&str :(
-    let err_prefix = format!("pip {}", args.first().unwrap_or(&""));
+    let label = args.first().map_or_else(
+        || String::from("pip"),
+        |subcommand| format!("pip {subcommand}"),
+    );
 
     // A credential prompt from git would hide behind the loading spinner and
     // wait forever, so git fails instead and the error says what to do.
-    run_with_env(
-        "pip",
-        args,
-        &[("GIT_TERMINAL_PROMPT", "0")],
-        Some(err_prefix),
-    )
-    .await
+    run_with_env("pip", args, &[("GIT_TERMINAL_PROMPT", "0")], Some(label)).await
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
@@ -86,7 +82,10 @@ pub async fn fake_install(install_spec: &str) -> anyhow::Result<FakeInstallResul
     let mut pip_data: PipInstallReport = serde_json::from_reader(json_file)?;
 
     let Some(install) = pip_data.install.pop_front() else {
-        bail!("Failed to find package name for local install.")
+        bail!(
+            "Could not determine package name for '{}'",
+            sanitize_git_install_spec(install_spec)
+        )
     };
 
     // if extras exist, the full name is name[extras]. Otherwise, it's just the name.
@@ -342,6 +341,15 @@ pub fn is_git_install_spec(install_spec: &str) -> bool {
         || normalize_git_source(spec).is_some()
 }
 
+/// Format install specs as `'a', 'b'` for messages, without inline git credentials.
+pub fn quote_specs(specs: &[String]) -> String {
+    specs
+        .iter()
+        .map(|spec| format!("'{}'", sanitize_git_install_spec(spec)))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 pub fn sanitize_git_install_spec(install_spec: &str) -> String {
     for scheme in ["git+https://", "git+http://"] {
         let Some((before, after_scheme)) = install_spec.split_once(scheme) else {
@@ -437,7 +445,12 @@ pub async fn parse_requirement(install_spec: &str) -> anyhow::Result<(Requiremen
 
 pub async fn pip_freeze(python: &Path) -> anyhow::Result<String> {
     // uv pip freeze doesn't work for system
-    run_get_output(python, &["-m", "pip", "freeze"]).await
+    run_get_output(
+        python,
+        &["-m", "pip", "freeze"],
+        Some(String::from("pip freeze")),
+    )
+    .await
 }
 
 #[cfg(test)]

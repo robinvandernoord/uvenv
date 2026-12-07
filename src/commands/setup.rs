@@ -5,7 +5,9 @@ use crate::commands::ensurepath::ensure_path;
 use crate::commands::self_link::self_link;
 use crate::helpers::fmt_error;
 use crate::metadata::{get_work_dir, load_generic_msgpack, store_generic_msgpack};
-use crate::shell::{SupportedShell, run_if_supported_shell_else_warn_async};
+use crate::shell::{
+    SupportedShell, run_if_supported_shell_else_warn_async, unsupported_shell_message,
+};
 use anyhow::bail;
 use owo_colors::OwoColorize;
 use serde::{Deserialize, Serialize};
@@ -70,7 +72,7 @@ pub async fn setup_for_shell(
     let mut any_warnings = false;
     let shell = SupportedShell::detect();
     if !shell.is_supported() {
-        bail!("Unsupported shell {}!", shell.name());
+        bail!("{}", unsupported_shell_message());
     }
 
     let mut metadata = load_setup_metadata().await;

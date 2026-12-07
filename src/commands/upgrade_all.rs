@@ -1,9 +1,9 @@
 use crate::cli::{Process, UpgradeAllOptions};
+use crate::commands::bulk::Failures;
 use crate::commands::list::list_packages;
 use crate::commands::upgrade::upgrade_package;
 use crate::config::{DeepUpgrade, deep_flag};
 use crate::metadata::LoadMetadataConfig;
-use anyhow::{Context, anyhow};
 
 pub async fn upgrade_all(
     force: bool,
@@ -12,27 +12,20 @@ pub async fn upgrade_all(
     venv_names: &[String],
     deep: &DeepUpgrade,
 ) -> anyhow::Result<()> {
-    let mut all_ok = true;
-    let mut err_result = Err(anyhow!("-> Failed upgrade-all."));
+    let packages = list_packages(&LoadMetadataConfig::none(), Some(venv_names), None).await?;
+    let total = packages.len();
+    let mut failures = Failures::default();
 
-    for meta in list_packages(&LoadMetadataConfig::none(), Some(venv_names), None).await? {
+    for meta in packages {
         match upgrade_package(&meta.name, force, no_cache, skip_injected, deep).await {
             Ok(msg) => {
                 println!("{msg}");
             },
-            Err(msg) => {
-                // eprintln!("{}", msg.red());
-                err_result = err_result.with_context(|| msg);
-                all_ok = false;
-            },
+            Err(err) => failures.record(&meta.name, &err),
         }
     }
 
-    if all_ok {
-        Ok(())
-    } else {
-        err_result.with_context(|| "⚠️ Not all packages were properly upgraded!")
-    }
+    failures.into_result("upgrade", total)
 }
 
 impl Process for UpgradeAllOptions {

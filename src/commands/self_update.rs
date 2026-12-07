@@ -1,10 +1,11 @@
 use crate::animate::{AnimationSettings, show_loading_indicator};
 use crate::cli::{Process, SelfUpdateOptions};
 use crate::cmd::{find_sibling, run};
+use crate::helpers::WentWrong;
 use crate::helpers::{PathAsStr, set_env_var};
 use crate::pip::pip_freeze;
 use crate::uv::{PythonSpecifier, system_environment, uv_freeze};
-use anyhow::{Context, anyhow, bail};
+use anyhow::{anyhow, bail};
 use owo_colors::OwoColorize;
 use regex::Regex;
 use std::path::{Path, PathBuf};
@@ -130,7 +131,7 @@ pub async fn self_update_via_pip(
     let old = get_package_versions_pip(&exe, &to_track, "?").await;
 
     let exe_str = exe.as_str();
-    let promise = run(&exe_str, &args, None);
+    let promise = run(&exe_str, &args, Some(String::from("pip install")));
 
     show_loading_indicator(
         promise,
@@ -189,7 +190,7 @@ pub async fn self_update_via_uv(
 
     let old = get_package_versions_uv(&python_exe, &to_track, "?");
 
-    let promise = run(&uv, &args, None);
+    let promise = run(&uv, &args, Some(String::from("uv pip install")));
 
     show_loading_indicator(
         promise,
@@ -249,6 +250,6 @@ impl Process for SelfUpdateOptions {
     async fn process(self) -> anyhow::Result<i32> {
         self_update(!self.without_uv, !self.without_patchelf)
             .await
-            .with_context(|| "Something went wrong trying to update 'uvenv';")
+            .went_wrong("update 'uvenv'")
     }
 }

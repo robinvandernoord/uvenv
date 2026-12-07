@@ -140,7 +140,7 @@ pub async fn get_versions_for_packagename(
     try_get_versions_for_packagename(package_name, stable, constraint)
         .await
         .unwrap_or_else(|err| {
-            eprintln!("Something went wrong: {err};");
+            eprintln!("Something went wrong trying to look up versions of '{package_name}': {err}");
             Vec::new()
         })
 }

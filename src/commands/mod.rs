@@ -1,4 +1,5 @@
 pub mod activate;
+pub mod bulk;
 pub mod completions;
 pub mod create;
 

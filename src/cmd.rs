@@ -1,8 +1,8 @@
-use anyhow::anyhow;
+use anyhow::{Context, anyhow};
 use std::env;
 use std::ffi::OsStr;
-use std::path::PathBuf;
-use std::process::{Output, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::{ExitStatus, Output, Stdio};
 
 use tokio::fs::canonicalize;
 use tokio::process::Command;
@@ -29,38 +29,90 @@ pub async fn run_print_output<S1: AsRef<OsStr>, S2: AsRef<OsStr>>(
     command: S1,
     args: &[S2],
 ) -> anyhow::Result<i32> {
+    let name = program_name(&command);
     let mut cmd = Command::new(command);
     cmd.args(args);
     cmd.stdout(Stdio::inherit());
     cmd.stderr(Stdio::inherit());
-    let code = cmd.status().await?;
+    let code = cmd
+        .status()
+        .await
+        .with_context(|| format!("Could not start '{name}'"))?;
 
     Ok(code.code().unwrap_or(-1))
 }
 
-pub async fn run_get_output<S1: AsRef<OsStr>, S2: AsRef<OsStr>>(
-    command: S1,
-    args: &[S2],
-) -> anyhow::Result<String> {
-    let command_result = Command::new(command).args(args).output().await;
+/// The program's file name, for error messages.
+/// Arguments are left out on purpose: they can hold secrets, such as an index URL with credentials.
+fn program_name<S: AsRef<OsStr>>(command: S) -> String {
+    let path = Path::new(command.as_ref());
+    path.file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
+        .into_owned()
+}
 
-    match command_result {
-        Ok(result) => match result.status.code() {
-            Some(0) => Ok(String::from_utf8(result.stdout).unwrap_or_default()),
-            Some(_) | None => Err(anyhow!(
-                String::from_utf8(result.stderr).unwrap_or_default()
-            )),
+/// Explain why a finished command did not succeed.
+fn command_failed(
+    label: &str,
+    status: ExitStatus,
+    stderr: &[u8],
+) -> anyhow::Error {
+    let stderr_text = String::from_utf8_lossy(stderr);
+    let output = stderr_text.trim();
+
+    match (status.code(), output.is_empty()) {
+        (Some(code), true) => {
+            anyhow!("'{label}' failed with exit code {code} and printed no error output")
         },
-        Err(result_err) => Err(result_err.into()),
+        (Some(code), false) => anyhow!("'{label}' failed with exit code {code}: {output}"),
+        (None, true) => anyhow!("'{label}' was terminated by a signal"),
+        (None, false) => anyhow!("'{label}' was terminated by a signal: {output}"),
     }
 }
 
+/// Run `cmd` to completion and return its output if it succeeded.
+async fn checked_output(
+    cmd: &mut Command,
+    label: &str,
+) -> anyhow::Result<Output> {
+    let output = cmd
+        .output()
+        .await
+        .with_context(|| format!("Could not start '{label}'"))?;
+
+    if output.status.success() {
+        Ok(output)
+    } else {
+        Err(command_failed(label, output.status, &output.stderr))
+    }
+}
+
+/// Run a command and return what it wrote to stdout.
+///
+/// `label` names the command in error messages (e.g. "pip freeze");
+/// without it, only the program name is used.
+pub async fn run_get_output<S1: AsRef<OsStr>, S2: AsRef<OsStr>>(
+    command: S1,
+    args: &[S2],
+    label: Option<String>,
+) -> anyhow::Result<String> {
+    let name = label.unwrap_or_else(|| program_name(&command));
+    let output = checked_output(Command::new(command).args(args), &name).await?;
+
+    Ok(String::from_utf8(output.stdout).unwrap_or_default())
+}
+
+/// Run a command and wait for it.
+///
+/// `label` names the command in error messages (e.g. "uv pip install");
+/// without it, only the program name is used.
 pub async fn run<S1: AsRef<OsStr>, S2: AsRef<OsStr>>(
     script: S1,
     args: &[S2],
-    err_prefix: Option<String>,
+    label: Option<String>,
 ) -> anyhow::Result<bool> {
-    run_with_env(script, args, &[], err_prefix).await
+    run_with_env(script, args, &[], label).await
 }
 
 /// Like `run`, with extra environment variables for the child process.
@@ -68,37 +120,14 @@ pub async fn run_with_env<S1: AsRef<OsStr>, S2: AsRef<OsStr>>(
     script: S1,
     args: &[S2],
     envs: &[(&str, &str)],
-    err_prefix: Option<String>,
+    label: Option<String>,
 ) -> anyhow::Result<bool> {
-    let command_result = Command::new(script)
-        .args(args)
-        .envs(envs.iter().copied())
-        .output()
-        .await;
+    let name = label.unwrap_or_else(|| program_name(&script));
+    checked_output(
+        Command::new(script).args(args).envs(envs.iter().copied()),
+        &name,
+    )
+    .await?;
 
-    #[expect(
-        clippy::option_if_let_else,
-        reason = "map_or_else complains about moved 'err'"
-    )]
-    match command_result {
-        Ok(Output {
-            status,
-            stderr,
-            stdout: _,
-        }) => {
-            if status.success() {
-                Ok(true)
-            } else {
-                Err(String::from_utf8(stderr).unwrap_or_default())
-            }
-        },
-        Err(result) => Err(result.to_string()),
-    } // if err, add prefix:
-    .map_err(|err| {
-        if let Some(prefix) = err_prefix {
-            anyhow!("{prefix} | {err}")
-        } else {
-            anyhow!(err)
-        }
-    })
+    Ok(true)
 }

@@ -1,9 +1,9 @@
+use crate::helpers::WentWrong;
 use crate::{
     cli::{Process, RunuvOptions},
     uv::uv_with_output,
     venv::setup_environ_from_requirement,
 };
-use anyhow::Context;
 
 pub async fn runuv(
     venv_name: &str,
@@ -16,11 +16,8 @@ pub async fn runuv(
 
 impl Process for RunuvOptions {
     async fn process(self) -> anyhow::Result<i32> {
-        match runuv(&self.venv, &self.uv_args).await {
-            Ok(code) => Ok(code),
-            Err(msg) => Err(msg).with_context(|| {
-                format!("Something went wrong trying to run uv in '{}';", self.venv)
-            }),
-        }
+        runuv(&self.venv, &self.uv_args)
+            .await
+            .went_wrong(format_args!("run uv in '{}'", self.venv))
     }
 }

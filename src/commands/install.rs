@@ -1,5 +1,6 @@
 use crate::animate::{AnimationSettings, show_loading_indicator};
 use crate::cli::{InstallOptions, Process};
+use crate::helpers::WentWrong;
 
 use crate::metadata::Metadata;
 use crate::pip::{is_git_install_spec, parse_requirement, sanitize_git_install_spec};
@@ -13,7 +14,7 @@ use std::collections::BTreeMap;
 use uv_pep508::Requirement;
 
 use crate::helpers::PathToString;
-use anyhow::{Context, bail};
+use anyhow::bail;
 use core::fmt::Write;
 use std::path::{Path, PathBuf};
 use uv_python_interpreter::PythonEnvironment;
@@ -76,7 +77,7 @@ async fn ensure_venv(
             if buf.exists() {
                 Ok(buf)
             } else {
-                bail!("Package could not be installed because supplied venv was misssing.")
+                bail!("Virtualenv '{}' does not exist", venv.display())
             }
         },
         None => create_venv(&requirement.name, python, force, true, None).await,
@@ -238,7 +239,7 @@ pub async fn install_package<S: AsRef<str> + Display>(
 
 impl Process for InstallOptions {
     async fn process(self) -> anyhow::Result<i32> {
-        match install_package(
+        let msg = install_package(
             &self.package_name,
             None,
             self.python.as_deref(),
@@ -248,18 +249,12 @@ impl Process for InstallOptions {
             self.editable,
         )
         .await
-        {
-            Ok(msg) => {
-                println!("{msg}");
-                Ok(0)
-            },
-            Err(msg) => Err(msg).with_context(|| {
-                format!(
-                    "Something went wrong trying to install '{}';",
-                    self.package_name
-                )
-            }),
-        }
+        .went_wrong(format_args!(
+            "install '{}'",
+            sanitize_git_install_spec(&self.package_name)
+        ))?;
+        println!("{msg}");
+        Ok(0)
     }
 }
 

@@ -1,41 +1,32 @@
 use crate::cli::{Process, UninstallAllOptions};
+use crate::commands::bulk::Failures;
 use crate::commands::list::list_packages;
 use crate::commands::uninstall::uninstall_package;
 use crate::metadata::LoadMetadataConfig;
-use anyhow::{Context, anyhow};
 
 pub async fn uninstall_all(
     force: bool,
     venv_names: &[String],
 ) -> anyhow::Result<()> {
-    let mut all_ok = true;
-    let mut err_result = Err(anyhow!("-> Failed uninstall-all."));
+    let packages = list_packages(&LoadMetadataConfig::none(), Some(venv_names), None).await?;
+    let total = packages.len();
+    let mut failures = Failures::default();
 
-    for meta in list_packages(&LoadMetadataConfig::none(), Some(venv_names), None).await? {
+    for meta in packages {
         match uninstall_package(&meta.name, force).await {
             Ok(msg) => {
                 println!("{msg}");
             },
-            Err(msg) => {
-                // eprintln!("{}", msg.red());
-                err_result = err_result.with_context(|| msg);
-                all_ok = false;
-            },
+            Err(err) => failures.record(&meta.name, &err),
         }
     }
 
-    if all_ok {
-        Ok(())
-    } else {
-        err_result.with_context(|| "⚠️ Not all packages were properly uninstalled!")
-    }
+    failures.into_result("uninstall", total)
 }
 
 impl Process for UninstallAllOptions {
     async fn process(self) -> anyhow::Result<i32> {
-        match uninstall_all(self.force, &self.venv_names).await {
-            Ok(()) => Ok(0),
-            Err(msg) => Err(msg),
-        }
+        uninstall_all(self.force, &self.venv_names).await?;
+        Ok(0)
     }
 }

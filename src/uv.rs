@@ -50,6 +50,21 @@ fn apply_uv_env_settings() {
     }
 }
 
+/// Short name for a `uv` invocation in error messages (e.g. "uv pip install", "uv venv").
+fn uv_label<S: AsRef<OsStr>>(args: &[S]) -> String {
+    match args.first().and_then(|arg| arg.as_ref().to_str()) {
+        Some("pip") => args
+            .get(1)
+            .and_then(|arg| arg.as_ref().to_str())
+            .map_or_else(
+                || String::from("uv pip"),
+                |action| format!("uv pip {action}"),
+            ),
+        Some(subcommand) if !subcommand.is_empty() => format!("uv {subcommand}"),
+        _ => String::from("uv"),
+    }
+}
+
 /// Start `uv` in a subprocess and handle its output
 /// Note: while `uv::main` exists, it's not recommended to use as an entrypoint.
 /// It also calls `exit`, stopping `uvenv` instead of returning an exit code.
@@ -58,13 +73,10 @@ pub async fn uv<S: AsRef<OsStr>>(args: &[S]) -> anyhow::Result<bool> {
     let script = get_uv_binary().await;
     apply_uv_env_settings();
 
-    let subcommand = args
-        .first()
-        .ok_or_else(|| anyhow!("No subcommand passed"))?
-        .as_ref()
-        .to_str()
-        .unwrap_or_default(); // cursed but makes it work with both &str and String
-    let err_prefix = format!("uv {subcommand}");
+    if args.is_empty() {
+        return Err(anyhow!("No subcommand passed to uv"));
+    }
+    let label = uv_label(args);
 
     // temporarily (until end of scope) change cwd
     // to `~/.config/uvenv` to prevent reading local pyproject.toml.
@@ -72,7 +84,7 @@ pub async fn uv<S: AsRef<OsStr>>(args: &[S]) -> anyhow::Result<bool> {
     // which would also ignore ~/.config/uv/uv.toml
     let _pd = Pushd::new(get_work_dir());
 
-    run(&script, args, Some(err_prefix)).await
+    run(&script, args, Some(label)).await
     // _pd is dropped, original cwd is restored
 }
 
@@ -80,11 +92,12 @@ pub async fn uv<S: AsRef<OsStr>>(args: &[S]) -> anyhow::Result<bool> {
 pub async fn uv_get_output<S: AsRef<OsStr>>(args: &[S]) -> anyhow::Result<String> {
     let script = get_uv_binary().await;
     apply_uv_env_settings();
+    let label = uv_label(args);
 
     // see `uv`: don't let a local pyproject.toml influence the command.
     let _pd = Pushd::new(get_work_dir());
 
-    run_get_output(&script, args).await
+    run_get_output(&script, args, Some(label)).await
 }
 
 pub async fn uv_with_output<S: AsRef<OsStr>>(args: &[S]) -> anyhow::Result<i32> {

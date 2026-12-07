@@ -1,3 +1,4 @@
+use crate::helpers::WentWrong;
 use anyhow::Context;
 use std::ffi::OsStr;
 use std::path::Path;
@@ -17,7 +18,12 @@ pub fn process_subprocess<S: AsRef<OsStr>>(
     exec_path: &Path,
     args: &[S],
 ) -> anyhow::Result<i32> {
-    Ok(match Exec::cmd(exec_path).args(args).join()? {
+    let status = Exec::cmd(exec_path)
+        .args(args)
+        .join()
+        .with_context(|| format!("Could not start '{}'", exec_path.display()))?;
+
+    Ok(match status {
         subprocess::ExitStatus::Exited(int) => int as i32,
         subprocess::ExitStatus::Signaled(int) => int as i32,
         subprocess::ExitStatus::Other(int) => int,
@@ -41,11 +47,6 @@ impl Process for RunpythonOptions {
     async fn process(self) -> anyhow::Result<i32> {
         run_python(&self.venv, &self.python_args)
             .await
-            .with_context(|| {
-                format!(
-                    "Something went wrong trying to run Python in '{}';",
-                    self.venv
-                )
-            })
+            .went_wrong(format_args!("run Python in '{}'", self.venv))
     }
 }

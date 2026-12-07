@@ -3,15 +3,14 @@ use crate::commands::freeze::Freeze;
 use crate::commands::install::install_package;
 use crate::commands::list::list_packages;
 use crate::commands::thaw::Thaw;
-use crate::helpers::{PathAsStr, ResultToString};
+use crate::helpers::PathAsStr;
 use crate::lockfile::types::{Lockfile, PackageMap, PackageSpec};
 use crate::lockfile::{AutoDeserialize, extract_python_version};
 use crate::metadata::{LoadMetadataConfig, Metadata, get_venv_dir, serialize_msgpack, venv_path};
 use crate::pip::sanitize_git_install_spec;
 use crate::venv::remove_venv;
-use anyhow::{Context, anyhow};
+use anyhow::{Context, bail};
 use core::fmt::Debug;
-use itertools::Itertools;
 use owo_colors::OwoColorize;
 use serde::{Deserialize, Serialize};
 
@@ -143,23 +142,19 @@ impl Thaw for LockfileV1 {
         data: &[u8],
         format: OutputFormat,
     ) -> anyhow::Result<i32> {
-        let instance = match Self::from_format(data, format) {
-            Err(err) => return Err(err).with_context(|| "Could not thaw data."),
-            Ok(instance) => instance,
-        };
+        let instance =
+            Self::from_format(data, format).with_context(|| "Could not parse v1 lockfile")?;
 
-        let mut possible_errors: Vec<Result<(), String>> = Vec::new();
+        let mut failures: Vec<String> = Vec::new();
 
         if options.remove_current {
             let venvs_dir = get_venv_dir();
-            possible_errors.push(
-                tokio::fs::remove_dir_all(&venvs_dir)
-                    .await
-                    .with_context(|| {
-                        format!("Trying to remove all venvs at {}", venvs_dir.as_str().red())
-                    })
-                    .map_err_to_string(),
-            );
+            if let Err(err) = tokio::fs::remove_dir_all(&venvs_dir).await {
+                failures.push(format!(
+                    "Could not remove existing venvs in '{}': {err}",
+                    venvs_dir.as_str().red()
+                ));
+            }
         }
 
         let to_install = if !options.include.is_empty() {
@@ -201,14 +196,12 @@ impl Thaw for LockfileV1 {
                 if options.skip_current {
                     continue;
                 }
-                possible_errors.push(
-                    remove_venv(&venv_path)
-                        .await
-                        .with_context(|| {
-                            format!("Trying to remove venv {}", venv_path.as_str().red())
-                        })
-                        .map_err_to_string(),
-                );
+                if let Err(err) = remove_venv(&venv_path).await {
+                    failures.push(format!(
+                        "Could not remove existing venv '{}': {err:#}",
+                        venv_path.as_str().red()
+                    ));
+                }
             }
 
             let spec = if pkg.version.starts_with('~') & !pkg.spec.contains('@') {
@@ -219,32 +212,26 @@ impl Thaw for LockfileV1 {
                 pkg.spec
             };
 
-            possible_errors.push(
-                install_package(
-                    &spec,
-                    None,
-                    python,
-                    true,
-                    &pkg.injected,
-                    false,
-                    pkg.editable,
-                )
-                .await
-                .map(|feedback| println!("{feedback}"))
-                .with_context(|| format!("Trying to install {}", name.red()))
-                .map_err_to_string(),
-            );
+            match install_package(
+                &spec,
+                None,
+                python,
+                true,
+                &pkg.injected,
+                false,
+                pkg.editable,
+            )
+            .await
+            {
+                Ok(feedback) => println!("{feedback}"),
+                Err(err) => failures.push(format!("Could not install '{}': {err:#}", name.red())),
+            }
         }
 
-        let errors = possible_errors
-            .into_iter()
-            .filter_map(Result::err)
-            .join("\n");
-
-        if errors.is_empty() {
+        if failures.is_empty() {
             Ok(0)
         } else {
-            Err(anyhow!(errors)).with_context(|| "Not everything went as expected.")
+            bail!("Could not thaw all packages:\n{}", failures.join("\n"))
         }
     }
 }

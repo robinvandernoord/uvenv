@@ -1,4 +1,5 @@
-use anyhow::{Context, bail};
+use crate::helpers::WentWrong;
+use anyhow::bail;
 use std::path::PathBuf;
 
 use chrono::Local;
@@ -89,10 +90,9 @@ pub async fn ensure_path_generate() -> String {
 
 impl Process for EnsurepathOptions {
     async fn process(self) -> anyhow::Result<i32> {
-        if let Err(msg) = ensure_path(self.force).await {
-            Err(msg).with_context(|| "Something went wrong trying to ensure a proper PATH;")
-        } else {
-            Ok(0)
-        }
+        ensure_path(self.force)
+            .await
+            .went_wrong("add uvenv's bin directory to your PATH")?;
+        Ok(0)
     }
 }

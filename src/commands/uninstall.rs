@@ -1,5 +1,6 @@
+use crate::helpers::WentWrong;
 use crate::pip::parse_requirement;
-use anyhow::{Context, bail};
+use anyhow::bail;
 use owo_colors::OwoColorize;
 
 use crate::cli::{Process, UninstallOptions};
@@ -58,17 +59,10 @@ pub async fn uninstall_package(
 
 impl Process for UninstallOptions {
     async fn process(self) -> anyhow::Result<i32> {
-        match uninstall_package(&self.package_name, self.force).await {
-            Ok(msg) => {
-                println!("{msg}");
-                Ok(0)
-            },
-            Err(msg) => Err(msg).with_context(|| {
-                format!(
-                    "Something went wrong while uninstalling '{}';",
-                    self.package_name
-                )
-            }),
-        }
+        let msg = uninstall_package(&self.package_name, self.force)
+            .await
+            .went_wrong(format_args!("uninstall '{}'", self.package_name))?;
+        println!("{msg}");
+        Ok(0)
     }
 }

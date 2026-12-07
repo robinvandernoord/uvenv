@@ -1,8 +1,9 @@
 use crate::animate::{AnimationSettings, show_loading_indicator};
 use crate::cli::{Process, UnInjectOptions};
+use crate::helpers::WentWrong;
 use crate::metadata::{LoadMetadataConfig, Metadata};
+use crate::pip::quote_specs;
 use crate::venv::setup_environ_from_requirement;
-use anyhow::anyhow;
 use itertools::Itertools;
 use owo_colors::OwoColorize;
 
@@ -25,7 +26,7 @@ pub async fn eject_package(
     let to_eject_str = &to_eject_specs.iter().map(|it| it.green()).join(", ");
     show_loading_indicator(
         promise,
-        format!("injecting {} into {}", to_eject_str, metadata.name),
+        format!("uninjecting {} from {}", to_eject_str, metadata.name),
         AnimationSettings::default(),
     )
     .await?;
@@ -48,12 +49,14 @@ pub async fn eject_package(
 
 impl Process for UnInjectOptions {
     async fn process(self) -> anyhow::Result<i32> {
-        match eject_package(&self.outof, &self.package_specs).await {
-            Ok(msg) => {
-                println!("{msg}");
-                Ok(0)
-            },
-            Err(msg) => Err(anyhow!(msg)),
-        }
+        let msg = eject_package(&self.outof, &self.package_specs)
+            .await
+            .went_wrong(format_args!(
+                "uninject {} from '{}'",
+                quote_specs(&self.package_specs),
+                self.outof
+            ))?;
+        println!("{msg}");
+        Ok(0)
     }
 }

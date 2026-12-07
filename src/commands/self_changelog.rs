@@ -1,5 +1,6 @@
 use crate::cli::{Process, SelfChangelogOptions};
-use anyhow::{Context, anyhow};
+use crate::helpers::WentWrong;
+use anyhow::anyhow;
 use owo_colors::OwoColorize;
 use regex::Regex;
 use std::collections::BTreeMap;
@@ -118,8 +119,6 @@ pub async fn changelog() -> anyhow::Result<i32> {
 
 impl Process for SelfChangelogOptions {
     async fn process(self) -> anyhow::Result<i32> {
-        changelog()
-            .await
-            .with_context(|| "Something went wrong while loading the changelog;")
+        changelog().await.went_wrong("load the changelog")
     }
 }

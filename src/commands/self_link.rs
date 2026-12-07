@@ -1,5 +1,6 @@
 use crate::cli::{Process, SelfLinkOptions};
 use crate::helpers::PathAsStr;
+use crate::helpers::WentWrong;
 use crate::metadata::ensure_bin_dir;
 use anyhow::Context;
 use owo_colors::OwoColorize;
@@ -49,7 +50,7 @@ impl Process for SelfLinkOptions {
             // don't complain
             Ok(0)
         } else {
-            result.with_context(|| "Something went wrong trying to symlink 'uvenv';")
+            result.went_wrong("symlink 'uvenv'")
         }
     }
 }

@@ -20,7 +20,7 @@ impl Process for FreezeOptions {
             "0" => LockfileV0::freeze(&self).await,
             "1" => LockfileV1::freeze(&self).await,
             _ => {
-                bail!("Unsupported version!")
+                bail!("Unsupported lockfile version '{version}'; supported: {LATEST_VERSION}")
             },
         }
     }

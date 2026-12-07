@@ -1,4 +1,6 @@
+use crate::helpers::WentWrong;
 use crate::metadata::LoadMetadataConfig;
+use crate::pip::quote_specs;
 use crate::{
     animate::{AnimationSettings, show_loading_indicator},
     cli::{InjectOptions, Process},
@@ -6,7 +8,6 @@ use crate::{
     uv::uv,
     venv::setup_environ_from_requirement,
 };
-use anyhow::Context;
 use core::fmt::Display;
 use owo_colors::OwoColorize;
 
@@ -55,17 +56,14 @@ pub async fn inject_package<S: AsRef<str> + Display>(
 impl Process for InjectOptions {
     async fn process(self) -> anyhow::Result<i32> {
         // vec<string> -> vec<str>
-        match inject_package(&self.into, &self.package_specs, self.no_cache).await {
-            Ok(msg) => {
-                println!("{msg}");
-                Ok(0)
-            },
-            Err(msg) => Err(msg).with_context(|| {
-                format!(
-                    "Something went wrong trying to inject {:?} into '{}';",
-                    self.package_specs, self.into
-                )
-            }),
-        }
+        let msg = inject_package(&self.into, &self.package_specs, self.no_cache)
+            .await
+            .went_wrong(format_args!(
+                "inject {} into '{}'",
+                quote_specs(&self.package_specs),
+                self.into
+            ))?;
+        println!("{msg}");
+        Ok(0)
     }
 }

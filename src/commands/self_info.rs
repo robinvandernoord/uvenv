@@ -209,7 +209,9 @@ pub fn parse_uv_version(output: &str) -> String {
 
 async fn uv_version_info(_: &Path) -> PackageVersionInfo {
     let uv = get_uv_binary().await;
-    let output = run_get_output(uv, &["--version"]).await.unwrap_or_default();
+    let output = run_get_output(uv, &["--version"], None)
+        .await
+        .unwrap_or_default();
 
     let current = parse_uv_version(&output);
     let latest = get_latest_version("uv", true, None).await;
@@ -232,7 +234,7 @@ async fn package_version_info(python_exe: &Path) -> PackageVersions {
 pub async fn collect_self_info() -> anyhow::Result<SelfInfo> {
     // Find Python and get its version
     let python_exe = find_python().await?;
-    let python_version = run_get_output(&python_exe, &["--version"])
+    let python_version = run_get_output(&python_exe, &["--version"], None)
         .await
         .unwrap_or_else(|_| "Unknown".to_owned())
         .trim()

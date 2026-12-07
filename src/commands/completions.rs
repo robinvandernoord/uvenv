@@ -1,14 +1,15 @@
 use crate::cli::{CompletionsOptions, Process};
-use anyhow::{Context, bail};
+use crate::helpers::WentWrong;
+use anyhow::bail;
 
-use crate::shell::{SupportedShell, run_if_supported_shell_else_warn};
+use crate::shell::{SupportedShell, run_if_supported_shell_else_warn, unsupported_shell_message};
 use owo_colors::OwoColorize;
 
 pub async fn completions(install: bool) -> anyhow::Result<i32> {
     let shell = SupportedShell::detect();
     let shell_code = format!(r#"eval "$(uvenv --generate={} completions)""#, shell.name());
     let Some(rc_file) = shell.rc_file() else {
-        bail!("Unsupported shell {}!", shell.name());
+        bail!("{}", unsupported_shell_message());
     };
 
     if install {
@@ -31,8 +32,11 @@ pub async fn completions(install: bool) -> anyhow::Result<i32> {
 
 impl Process for CompletionsOptions {
     async fn process(self) -> anyhow::Result<i32> {
-        completions(self.install)
-            .await
-            .with_context(|| "Something went wrong trying to generate or install completions;")
+        let action = if self.install {
+            "install completions"
+        } else {
+            "generate completions"
+        };
+        completions(self.install).await.went_wrong(action)
     }
 }

@@ -17,8 +17,27 @@ pub fn set_env_var<K: AsRef<OsStr>, V: AsRef<OsStr>>(
     }
 }
 
+/// Wrap an error in the standard top-level message of a command.
+pub trait WentWrong<T> {
+    /// Adds "Something went wrong trying to {action};" to the error.
+    /// `action` reads as a verb phrase, such as "install 'httpx'".
+    fn went_wrong(
+        self,
+        action: impl Display,
+    ) -> anyhow::Result<T>;
+}
+
+impl<T> WentWrong<T> for anyhow::Result<T> {
+    fn went_wrong(
+        self,
+        action: impl Display,
+    ) -> Self {
+        self.map_err(|err| err.context(format!("Something went wrong trying to {action};")))
+    }
+}
+
+#[expect(dead_code, reason = "Could still be useful sometimes")]
 pub trait ResultToString<T, E> {
-    // #[expect(dead_code, reason = "Could still be useful sometimes")]
     fn map_err_to_string(self) -> Result<T, String>;
 }
 

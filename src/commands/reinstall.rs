@@ -1,4 +1,5 @@
-use anyhow::{Context, bail};
+use crate::helpers::WentWrong;
+use anyhow::bail;
 use owo_colors::OwoColorize;
 
 use crate::commands::create::create;
@@ -41,9 +42,8 @@ pub async fn reinstall(
 
     if let Err(err) = uninstall_package(&requirement_name, force).await {
         eprintln!(
-            "{}: something went wrong during uninstall ({});",
+            "{}: could not uninstall '{requirement_name}': {err:#}",
             "Warning".yellow(),
-            err
         );
     }
 
@@ -88,7 +88,7 @@ pub async fn reinstall(
 
 impl Process for ReinstallOptions {
     async fn process(self) -> anyhow::Result<i32> {
-        match reinstall(
+        let msg = reinstall(
             &self.package,
             self.python.as_deref(),
             self.force,
@@ -97,17 +97,8 @@ impl Process for ReinstallOptions {
             self.editable,
         )
         .await
-        {
-            Ok(msg) => {
-                println!("{msg}");
-                Ok(0)
-            },
-            Err(msg) => Err(msg).with_context(|| {
-                format!(
-                    "Something went wrong trying to reinstall '{}';",
-                    self.package
-                )
-            }),
-        }
+        .went_wrong(format_args!("reinstall '{}'", self.package))?;
+        println!("{msg}");
+        Ok(0)
     }
 }

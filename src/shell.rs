@@ -72,7 +72,7 @@ impl SupportedShell {
         if let Some(rc_file) = self.rc_file() {
             add_to_rcfile(text, with_comment, rc_file).await
         } else {
-            Err(anyhow!("Unsupported shell")).with_context(|| String::from(self.name()))
+            Err(anyhow!(unsupported_shell_message()))
         }
     }
 
@@ -107,6 +107,22 @@ impl Display for SupportedShell {
     }
 }
 
+/// Describe why the current shell is unsupported, naming `$SHELL` if set.
+pub fn unsupported_shell_message() -> String {
+    let supported = SupportedShell::list_options_formatted();
+    env::var("SHELL")
+        .ok()
+        .filter(|shell_path| !shell_path.is_empty())
+        .map_or_else(
+            || {
+                format!(
+                    "Could not detect a supported shell ($SHELL is not set); supported: {supported}"
+                )
+            },
+            |shell_path| format!("Unsupported shell '{shell_path}'; supported: {supported}"),
+        )
+}
+
 pub async fn add_to_rcfile(
     text: &str,
     with_comment: bool,
@@ -122,7 +138,8 @@ pub async fn add_to_rcfile(
     }
 
     let path = get_home_dir().join(filename);
-    path.touch()?; // ensure it exists
+    path.touch()
+        .with_context(|| format!("Could not create '{}'", path.display()))?; // ensure it exists
 
     let now = now();
     let mut final_text = String::from("\n");
@@ -136,7 +153,7 @@ pub async fn add_to_rcfile(
 
     append(&path, &final_text)
         .await
-        .with_context(|| format!("Trying to append text to your {filename}"))
+        .with_context(|| format!("Could not write to '{}'", path.display()))
 }
 
 /// Run a callback function if the shell is supported,
@@ -149,11 +166,7 @@ pub fn run_if_supported_shell_else_warn<T, Y: Fn(&SupportedShell) -> Option<T>>(
     if shell.is_supported() {
         if_supported(&shell)
     } else {
-        eprintln!(
-            "Unsupported shell '{}'. Currently, these shells are supported: {}",
-            shell.name().blue(),
-            SupportedShell::list_options_formatted(),
-        );
+        eprintln!("{}", unsupported_shell_message());
         None
     }
 }
@@ -171,11 +184,7 @@ pub async fn run_if_supported_shell_else_warn_async<
     if shell.is_supported() {
         if_supported(&shell).await
     } else {
-        eprintln!(
-            "Unsupported shell '{}'. Currently, these shells are supported: {}",
-            shell.name().blue(),
-            SupportedShell::list_options_formatted(),
-        );
+        eprintln!("{}", unsupported_shell_message());
         None
     }
 }
