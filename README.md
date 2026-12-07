@@ -113,6 +113,27 @@ uvenv freeze --help
 uvenv thaw --help
 ```
 
+### 🆕 Deep upgrades
+
+By default, `uvenv upgrade` upgrades a package, its injected packages, and their dependencies. Other packages in the same environment (such as plugins a tool installs itself) are left alone. Deep upgrades update those too, within the constraints of everything installed and without downgrading anything:
+
+```bash
+uvenv upgrade --deep edwh           # once
+uvenv set edwh deep-upgrade on      # always for one package
+uvenv set --global deep-upgrade on  # always for all packages
+uvenv set ansible deep-upgrade off  # except this package
+```
+
+When enabled, `uvenv outdated`, `uvenv check`, and `uvenv upgrade` (without package names) also check those packages for updates. You can override the config with `UVENV_DEEP_UPGRADE=on|off` for a shell session, and override both with `--deep` or `--no-deep` for a single command.
+
+Settings are stored in `~/.local/uvenv/config.toml` and can be edited by hand:
+
+```toml
+[deep_upgrade]
+enabled = ["edwh"]     # true for all packages, false for none
+exclude = ["ansible"]  # only used when enabled = true
+```
+
 ## Migrating from `uvx` and Comparing with `uv tool`
 
 ### Migrating from `uvx`

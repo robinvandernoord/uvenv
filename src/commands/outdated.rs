@@ -13,17 +13,31 @@ use uv_pep440::{Version, VersionSpecifier};
 use crate::cli::{OutdatedOptions, Process};
 use crate::commands::list::list_packages;
 use crate::commands::self_info::CURRENT_UVENV_VERSION;
+use crate::config::{DeepUpgrade, deep_flag};
+use crate::deep::{DepUpdate, Resolution, find_updates};
 use crate::metadata::{LoadMetadataConfig, Metadata};
 use crate::pip::is_git_install_spec;
 use crate::pypi::{LookupError, try_get_versions_for_packagename};
 
-/// A package with a newer version than the one installed.
+/// A package with an available update, or (with deep upgrade) updates to other
+/// packages in its venv.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Outdated {
     pub name: String,
     pub installed_version: String,
+    /// Equal to `installed_version` when only `dependencies` have updates.
     pub available_version: String,
     pub install_spec: String,
+    /// Other venv packages that a deep `uvenv upgrade <name>` would update. Omitted when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub dependencies: Vec<DepUpdate>,
+}
+
+impl Outdated {
+    /// True when only other packages in the venv have updates.
+    pub fn only_dependencies(&self) -> bool {
+        self.installed_version == self.available_version
+    }
 }
 
 /// A package whose versions could not be looked up, such as without a network.
@@ -105,7 +119,46 @@ async fn latest_version(
     Ok(versions.last().cloned())
 }
 
+/// Check the main package and, if `deep` is enabled, other packages in its venv.
 async fn check_package(
+    metadata: Metadata,
+    prereleases: bool,
+    ignore_constraints: bool,
+    deep: bool,
+) -> Found {
+    if !deep || skip_reason(&metadata.install_spec, metadata.editable).is_some() {
+        return check_main_package(metadata, prereleases, ignore_constraints).await;
+    }
+
+    // In deep mode, rely on `uv pip compile` with the configured indexes:
+    // skip updates the resolver cannot apply, and support tools hosted on
+    // non-default indexes.
+    let resolution = find_updates(&metadata, prereleases, ignore_constraints, false).await;
+    from_resolution(resolution, &metadata)
+}
+
+/// Convert a deep-upgrade resolution result into a `Found` status.
+fn from_resolution(
+    deep_check: anyhow::Result<Resolution>,
+    metadata: &Metadata,
+) -> Found {
+    match deep_check {
+        Err(err) => Found::Failed(Failed {
+            name: metadata.name.clone(),
+            error: format!("{err:#}"),
+        }),
+        Ok(resolution) if resolution.has_updates() => Found::Outdated(Outdated {
+            name: metadata.name.clone(),
+            installed_version: resolution.installed_version,
+            available_version: resolution.available_version,
+            install_spec: metadata.install_spec.clone(),
+            dependencies: resolution.dependencies,
+        }),
+        Ok(_) => Found::Current,
+    }
+}
+
+async fn check_main_package(
     metadata: Metadata,
     prereleases: bool,
     ignore_constraints: bool,
@@ -144,6 +197,7 @@ async fn check_package(
                     available_version: latest.to_string(),
                     install_spec: metadata.install_spec,
                     name: metadata.name,
+                    dependencies: Vec::new(),
                 })
             } else {
                 Found::Current
@@ -184,6 +238,7 @@ pub async fn outdated(
     venv_names: &[String],
     prereleases: bool,
     ignore_constraints: bool,
+    deep: &DeepUpgrade,
 ) -> anyhow::Result<Report> {
     let config = LoadMetadataConfig::none();
     let packages = list_packages(&config, Some(venv_names), None).await?;
@@ -192,7 +247,10 @@ pub async fn outdated(
         .into_iter()
         // uvenv's own environment, from install.sh, is reported as `self`.
         .filter(|metadata| metadata.name != "uvenv")
-        .map(|metadata| check_package(metadata, prereleases, ignore_constraints));
+        .map(|metadata| {
+            let is_deep = deep.applies_to(&metadata.name);
+            check_package(metadata, prereleases, ignore_constraints, is_deep)
+        });
 
     let (found, uvenv) = future::join(future::join_all(checks), check_self()).await;
 
@@ -231,12 +289,23 @@ impl Report {
         }
 
         for outdated in &self.outdated {
-            println!(
-                "🔶 {} {} -> {}",
-                outdated.name.bold(),
-                outdated.installed_version.red(),
-                outdated.available_version.green()
-            );
+            if outdated.only_dependencies() {
+                println!(
+                    "🔶 {} {} (updates in environment)",
+                    outdated.name.bold(),
+                    outdated.installed_version.cyan(),
+                );
+            } else {
+                println!(
+                    "🔶 {} {} -> {}",
+                    outdated.name.bold(),
+                    outdated.installed_version.red(),
+                    outdated.available_version.green()
+                );
+            }
+            for dependency in &outdated.dependencies {
+                println!("   - {}", dependency.describe().dimmed());
+            }
         }
 
         for failed in &self.failed {
@@ -263,6 +332,7 @@ impl Process for OutdatedOptions {
             &self.venv_names,
             self.show_prereleases,
             self.ignore_constraints,
+            &DeepUpgrade::load(deep_flag(self.deep, self.no_deep)),
         )
         .await?;
 
@@ -321,6 +391,7 @@ mod tests {
                 installed_version: "0.1.0".into(),
                 available_version: "0.2.0".into(),
                 install_spec: "ruff".into(),
+                dependencies: Vec::new(),
             }],
             failed: vec![Failed {
                 name: "b2".into(),
@@ -336,7 +407,84 @@ mod tests {
         assert_eq!(text("/self/available_version"), Some("3.13.0"));
         assert_eq!(json.pointer("/self/error"), None);
         assert_eq!(text("/outdated/0/name"), Some("ruff"));
+        // Omitted when empty so the JSON shape stays unchanged without deep upgrades.
+        assert_eq!(json.pointer("/outdated/0/dependencies"), None);
         assert_eq!(text("/failed/0/error"), Some("offline"));
         assert_eq!(text("/skipped/0/reason"), Some("installed from git"));
+    }
+
+    fn b2_update() -> DepUpdate {
+        DepUpdate {
+            name: "b2".into(),
+            installed_version: "4.8.0".into(),
+            available_version: "4.9.0".into(),
+        }
+    }
+
+    fn edwh() -> Metadata {
+        Metadata::new("edwh")
+    }
+
+    fn outdated_of(found: Found) -> Outdated {
+        match found {
+            Found::Outdated(outdated) => outdated,
+            Found::Current | Found::Failed(_) | Found::Skipped(_) => Outdated {
+                name: String::new(),
+                installed_version: String::new(),
+                available_version: String::new(),
+                install_spec: String::new(),
+                dependencies: Vec::new(),
+            },
+        }
+    }
+
+    #[test]
+    fn dependency_updates_are_reported_with_their_package() {
+        let resolution = Resolution {
+            installed_version: "1.0".into(),
+            available_version: "1.0".into(),
+            dependencies: vec![b2_update()],
+        };
+        let outdated = outdated_of(from_resolution(Ok(resolution), &edwh()));
+        assert_eq!(outdated.name, "edwh");
+        assert!(outdated.only_dependencies());
+        assert_eq!(outdated.dependencies, [b2_update()]);
+
+        let json = serde_json::to_value(&outdated).expect("serializes");
+        assert_eq!(
+            json.pointer("/dependencies/0/available_version")
+                .and_then(serde_json::Value::as_str),
+            Some("4.9.0")
+        );
+    }
+
+    #[test]
+    fn the_resolved_version_decides() {
+        let upgrade = Resolution {
+            installed_version: "1.0".into(),
+            available_version: "1.1".into(),
+            dependencies: Vec::new(),
+        };
+        let outdated = outdated_of(from_resolution(Ok(upgrade), &edwh()));
+        assert_eq!(
+            (
+                outdated.installed_version.as_str(),
+                outdated.available_version.as_str()
+            ),
+            ("1.0", "1.1")
+        );
+
+        let kept = Resolution {
+            installed_version: "1.0".into(),
+            available_version: "1.0".into(),
+            dependencies: Vec::new(),
+        };
+        assert!(matches!(from_resolution(Ok(kept), &edwh()), Found::Current));
+    }
+
+    #[test]
+    fn a_failed_resolution_is_only_a_failure() {
+        let found = from_resolution(Err(anyhow::anyhow!("offline")), &edwh());
+        assert!(matches!(found, Found::Failed(failed) if failed.error == "offline"));
     }
 }

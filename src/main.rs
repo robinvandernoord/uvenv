@@ -2,6 +2,8 @@ mod animate;
 mod cli;
 mod cmd;
 mod commands;
+mod config;
+mod deep;
 mod helpers;
 mod metadata;
 mod pip;

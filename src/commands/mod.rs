@@ -22,6 +22,7 @@ pub mod self_migrate;
 pub mod self_update;
 #[deprecated(since = "3.7.0")]
 pub mod self_version;
+pub mod set;
 pub mod setup;
 pub mod thaw;
 pub mod uninject;
