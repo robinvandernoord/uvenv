@@ -2,6 +2,12 @@
 
 <!--next-version-placeholder-->
 
+## v3.14.2 (2026-12-16)
+
+### Updates
+
+* bump dependencies (uv 0.13.16)
+
 ## v3.14.1 (2026-12-07)
 
 ### Fix
