@@ -200,9 +200,9 @@ dependencies = [
 
 [[package]]
 name = "astral-ini"
-version = "0.0.1"
+version = "0.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "24bfed807c1e54bfc16a9e45e0ed0d349622877055e96c92ba5756e2fab7445a"
+checksum = "5a671d9d254e3df4064b15d8c3c7c81be7d1deb1eb0030b1d474d688a144e582"
 dependencies = [
  "indexmap",
  "memchr",
@@ -255,22 +255,6 @@ dependencies = [
  "tokio",
  "tracing",
  "wasmtimer",
-]
-
-[[package]]
-name = "astral-tokio-tar"
-version = "0.7.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "821ed36daf7c40d00a7b62759f9833fb279fb7c87dd989ec0a4d626dcd8d1dca"
-dependencies = [
- "futures-core",
- "libc",
- "portable-atomic",
- "rustc-hash",
- "rustix",
- "tokio",
- "tokio-stream",
- "zerocopy",
 ]
 
 [[package]]
@@ -662,9 +646,9 @@ dependencies = [
 
 [[package]]
 name = "cc"
-version = "1.14.0"
+version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e2c83b047f9bcb5587644e37662f4d130495e397921920a78a9f7508bb9f9fc9"
+checksum = "6bcc41d6ea6a5a81790848dd0b869637a838ca83a3947105d9d9e415cb25f915"
 dependencies = [
  "find-msvc-tools",
  "jobserver",
@@ -4563,8 +4547,8 @@ dependencies = [
 
 [[package]]
 name = "uv-auth"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "anyhow",
  "astral-reqwest-middleware",
@@ -4598,10 +4582,9 @@ dependencies = [
 
 [[package]]
 name = "uv-build-backend"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
- "astral-tokio-tar",
  "astral-version-ranges",
  "astral_async_zip",
  "base64 0.23.1",
@@ -4635,7 +4618,6 @@ dependencies = [
  "uv-platform-tags",
  "uv-preview",
  "uv-pypi-types",
- "uv-static",
  "uv-toml",
  "uv-version",
  "uv-warnings",
@@ -4644,8 +4626,8 @@ dependencies = [
 
 [[package]]
 name = "uv-cache"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "fs-err",
  "rmp-serde",
@@ -4659,6 +4641,7 @@ dependencies = [
  "uv-cache-key",
  "uv-dirs",
  "uv-distribution-types",
+ "uv-errors",
  "uv-fastid",
  "uv-fs",
  "uv-normalize",
@@ -4670,8 +4653,8 @@ dependencies = [
 
 [[package]]
 name = "uv-cache-info"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "fs-err",
  "globwalk",
@@ -4686,8 +4669,8 @@ dependencies = [
 
 [[package]]
 name = "uv-cache-key"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "hex",
  "memchr",
@@ -4698,8 +4681,8 @@ dependencies = [
 
 [[package]]
 name = "uv-client"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "anyhow",
  "astral-html",
@@ -4769,8 +4752,8 @@ dependencies = [
 
 [[package]]
 name = "uv-command-support"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "anstream",
  "anyhow",
@@ -4784,6 +4767,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "uv-client",
  "uv-console",
  "uv-fs",
  "uv-redacted",
@@ -4794,8 +4778,8 @@ dependencies = [
 
 [[package]]
 name = "uv-configuration"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "anstream",
  "astral-version-ranges",
@@ -4832,16 +4816,16 @@ dependencies = [
 
 [[package]]
 name = "uv-console"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "console",
 ]
 
 [[package]]
 name = "uv-dirs"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "etcetera",
  "tracing",
@@ -4850,8 +4834,8 @@ dependencies = [
 
 [[package]]
 name = "uv-distribution"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "anyhow",
  "astral-reqwest-middleware",
@@ -4908,8 +4892,8 @@ dependencies = [
 
 [[package]]
 name = "uv-distribution-filename"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "memchr",
  "rkyv",
@@ -4926,8 +4910,8 @@ dependencies = [
 
 [[package]]
 name = "uv-distribution-types"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "astral-version-ranges",
  "bitflags",
@@ -4968,8 +4952,8 @@ dependencies = [
 
 [[package]]
 name = "uv-errors"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "anstream",
  "owo-colors",
@@ -4980,10 +4964,9 @@ dependencies = [
 
 [[package]]
 name = "uv-extract"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
- "astral-tokio-tar",
  "astral_async_zip",
  "async-compression",
  "blake2",
@@ -5012,8 +4995,8 @@ dependencies = [
 
 [[package]]
 name = "uv-fastid"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "rand 0.10.5",
  "serde",
@@ -5021,16 +5004,16 @@ dependencies = [
 
 [[package]]
 name = "uv-flags"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "bitflags",
 ]
 
 [[package]]
 name = "uv-fs"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "backon",
  "clap",
@@ -5062,8 +5045,8 @@ dependencies = [
 
 [[package]]
 name = "uv-git"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "anyhow",
  "astral-reqwest-middleware",
@@ -5088,8 +5071,8 @@ dependencies = [
 
 [[package]]
 name = "uv-git-types"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "percent-encoding",
  "serde",
@@ -5102,8 +5085,8 @@ dependencies = [
 
 [[package]]
 name = "uv-globfilter"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "globset",
  "regex",
@@ -5116,8 +5099,8 @@ dependencies = [
 
 [[package]]
 name = "uv-install-wheel"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "astral-ini",
  "astral-mail-headers",
@@ -5153,8 +5136,8 @@ dependencies = [
 
 [[package]]
 name = "uv-installer"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -5197,8 +5180,8 @@ dependencies = [
 
 [[package]]
 name = "uv-keyring"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "async-trait",
  "byteorder",
@@ -5212,8 +5195,8 @@ dependencies = [
 
 [[package]]
 name = "uv-macros"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5224,8 +5207,8 @@ dependencies = [
 
 [[package]]
 name = "uv-metadata"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "astral_async_zip",
  "fs-err",
@@ -5242,8 +5225,8 @@ dependencies = [
 
 [[package]]
 name = "uv-netrc"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "shellexpand",
  "thiserror 2.0.21",
@@ -5251,8 +5234,8 @@ dependencies = [
 
 [[package]]
 name = "uv-normalize"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "rkyv",
  "serde",
@@ -5262,8 +5245,8 @@ dependencies = [
 
 [[package]]
 name = "uv-once-map"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "futures",
  "papaya",
@@ -5272,16 +5255,16 @@ dependencies = [
 
 [[package]]
 name = "uv-options-metadata"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "uv-pep440"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "astral-version-ranges",
  "rkyv",
@@ -5294,8 +5277,8 @@ dependencies = [
 
 [[package]]
 name = "uv-pep508"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "arcstr",
  "astral-version-ranges",
@@ -5319,8 +5302,8 @@ dependencies = [
 
 [[package]]
 name = "uv-platform"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "fs-err",
  "goblin",
@@ -5338,8 +5321,8 @@ dependencies = [
 
 [[package]]
 name = "uv-platform-tags"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "bitflags",
  "memchr",
@@ -5353,8 +5336,8 @@ dependencies = [
 
 [[package]]
 name = "uv-preview"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "enumflags2",
  "itertools",
@@ -5366,16 +5349,16 @@ dependencies = [
 
 [[package]]
 name = "uv-pypi-types"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "astral-mail-headers",
  "hashbrown 0.17.2",
+ "icu_properties",
  "indexmap",
  "itertools",
  "jiff 0.2.46",
  "petgraph",
- "regex",
  "rkyv",
  "rustc-hash",
  "serde",
@@ -5396,8 +5379,8 @@ dependencies = [
 
 [[package]]
 name = "uv-python-discovery"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "anyhow",
  "astral-reqwest-retry",
@@ -5439,8 +5422,8 @@ dependencies = [
 
 [[package]]
 name = "uv-python-interpreter"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "anyhow",
  "astral-ini",
@@ -5476,8 +5459,8 @@ dependencies = [
 
 [[package]]
 name = "uv-python-managed"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "anyhow",
  "astral-reqwest-middleware",
@@ -5522,8 +5505,8 @@ dependencies = [
 
 [[package]]
 name = "uv-python-types"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "clap",
  "ref-cast",
@@ -5540,8 +5523,8 @@ dependencies = [
 
 [[package]]
 name = "uv-redacted"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "ref-cast",
  "serde",
@@ -5551,8 +5534,8 @@ dependencies = [
 
 [[package]]
 name = "uv-scripts"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "fs-err",
  "ignore",
@@ -5578,8 +5561,8 @@ dependencies = [
 
 [[package]]
 name = "uv-settings"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "clap",
  "fs-err",
@@ -5616,8 +5599,8 @@ dependencies = [
 
 [[package]]
 name = "uv-shell"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "anyhow",
  "fs-err",
@@ -5633,8 +5616,8 @@ dependencies = [
 
 [[package]]
 name = "uv-small-str"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "arcstr",
  "rkyv",
@@ -5643,8 +5626,8 @@ dependencies = [
 
 [[package]]
 name = "uv-state"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "tempfile",
  "uv-dirs",
@@ -5652,8 +5635,8 @@ dependencies = [
 
 [[package]]
 name = "uv-static"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "thiserror 2.0.21",
  "uv-macros",
@@ -5661,8 +5644,8 @@ dependencies = [
 
 [[package]]
 name = "uv-threads"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "rayon",
  "uv-static",
@@ -5670,16 +5653,16 @@ dependencies = [
 
 [[package]]
 name = "uv-toml"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "uv-tool"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "fs-err",
  "owo-colors",
@@ -5712,8 +5695,8 @@ dependencies = [
 
 [[package]]
 name = "uv-torch"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "clap",
  "either",
@@ -5731,8 +5714,8 @@ dependencies = [
 
 [[package]]
 name = "uv-trampoline-builder"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "anyhow",
  "astral_async_zip",
@@ -5747,8 +5730,8 @@ dependencies = [
 
 [[package]]
 name = "uv-types"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "anyhow",
  "papaya",
@@ -5766,19 +5749,18 @@ dependencies = [
  "uv-pypi-types",
  "uv-python-interpreter",
  "uv-redacted",
- "uv-static",
  "uv-workspace",
 ]
 
 [[package]]
 name = "uv-version"
-version = "0.13.17"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.14.0"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 
 [[package]]
 name = "uv-virtualenv"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "console",
  "fs-err",
@@ -5801,8 +5783,8 @@ dependencies = [
 
 [[package]]
 name = "uv-warnings"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "anstream",
  "owo-colors",
@@ -5812,8 +5794,8 @@ dependencies = [
 
 [[package]]
 name = "uv-windows"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "arrayvec",
  "windows",
@@ -5821,8 +5803,8 @@ dependencies = [
 
 [[package]]
 name = "uv-workspace"
-version = "0.0.109"
-source = "git+https://github.com/astral-sh/uv.git?tag=0.13.17#d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"
+version = "0.0.110"
+source = "git+https://github.com/astral-sh/uv.git?tag=0.14.0#5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
 dependencies = [
  "fs-err",
  "glob",
